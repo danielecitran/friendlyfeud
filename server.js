@@ -7,7 +7,8 @@ const next = require("next");
 const { WebSocketServer } = require("ws");
 const { createHub } = require("./server/hub");
 
-const dev = process.env.NODE_ENV !== "production";
+// Default to production on deplo.io (NODE_ENV often unset at runtime).
+const dev = process.env.NODE_ENV === "development";
 const port = parseInt(process.env.PORT || "8080", 10);
 const hostname = "0.0.0.0";
 
