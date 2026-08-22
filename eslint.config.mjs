@@ -13,6 +13,12 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
   ]),
+  {
+    // The custom server is plain Node -- Next does not compile it, so CommonJS
+    // require() is the correct style here, not an ES-module violation.
+    files: ["server.js", "server/**/*.js"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
 ]);
 
 export default eslintConfig;

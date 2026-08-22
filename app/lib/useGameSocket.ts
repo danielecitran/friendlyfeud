@@ -32,50 +32,78 @@ export function useGameSocket(code: string, name: string, team: Team): GameSocke
 
   useEffect(() => {
     if (!code || !name) return;
-    let closed = false;
+    // `disposed` belongs to THIS effect run. Fast Refresh and StrictMode mount the
+    // component more than once, so each run must only ever touch the socket it
+    // opened itself -- otherwise a stale cleanup closes the live socket and every
+    // later send() silently no-ops against a dead one.
+    let disposed = false;
     let retry: ReturnType<typeof setTimeout>;
+    let own: WebSocket | null = null;
 
     const storageKey = `ff:pid:${code}`;
 
     const connect = () => {
+      if (disposed) return;
       const proto = window.location.protocol === "https:" ? "wss" : "ws";
       const ws = new WebSocket(`${proto}://${window.location.host}/ws`);
+      own = ws;
       wsRef.current = ws;
 
       ws.onopen = () => {
+        if (disposed) return;
         setConnected(true);
         const savedId = sessionStorage.getItem(storageKey) || undefined;
         ws.send(JSON.stringify({ type: "join", code, name, team, playerId: savedId }));
       };
 
       ws.onmessage = (ev) => {
+        if (disposed) return;
         const msg = JSON.parse(ev.data);
         if (msg.type === "welcome") {
           sessionStorage.setItem(storageKey, msg.playerId);
           setPlayerId(msg.playerId);
         } else if (msg.type === "state") {
-          setState(msg.state as GameState);
+          const next = msg.state as GameState;
+          // Rebase the server's absolute deadline onto this device's clock once,
+          // here at receipt -- device clocks drift from the server's by seconds.
+          next.deadlineLocal =
+            next.deadline != null ? Date.now() + (next.deadline - next.serverNow) : null;
+          setState(next);
         }
       };
 
       ws.onclose = () => {
+        if (wsRef.current === ws) wsRef.current = null;
+        if (disposed) return;
         setConnected(false);
-        if (!closed) retry = setTimeout(connect, 1000);
+        retry = setTimeout(connect, 1000);
       };
     };
 
     connect();
 
     return () => {
-      closed = true;
+      disposed = true;
       clearTimeout(retry);
-      wsRef.current?.close();
+      const ws = own;
+      if (!ws) return;
+      if (wsRef.current === ws) wsRef.current = null;
+      ws.onopen = ws.onmessage = ws.onclose = null;
+      // Closing a CONNECTING socket logs a console error; wait for open instead.
+      if (ws.readyState === WebSocket.OPEN) ws.close();
+      else if (ws.readyState === WebSocket.CONNECTING) {
+        ws.addEventListener("open", () => ws.close());
+      }
     };
   }, [code, name, team]);
 
   const send = useCallback((msg: Outgoing) => {
     const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(msg));
+    } else if (process.env.NODE_ENV !== "production") {
+      console.warn("[ff] dropped -- socket not open:", msg.type, ws?.readyState);
+    }
   }, []);
 
   return { state, playerId, connected, send };

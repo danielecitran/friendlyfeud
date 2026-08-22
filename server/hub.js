@@ -88,6 +88,9 @@ function serialize(room) {
       buzzedBy: room.buzzedBy ? publicPlayer(room, room.buzzedBy) : null,
       stealTeam: room.stealTeam,
       deadline: room.deadline,
+      // Clients must not subtract an absolute server timestamp from their own
+      // clock -- device clocks drift. Ship ours so they can correct for it.
+      serverNow: Date.now(),
       lastResult: room.lastResult,
       answer: ["reveal", "gameover"].includes(room.phase) ? room.revealedAnswer : null,
       winner,

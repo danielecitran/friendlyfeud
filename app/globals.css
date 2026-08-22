@@ -3,8 +3,8 @@
 :root {
   --background: #0f172a;
   --foreground: #f8fafc;
-  --team-a: #38bdf8;
-  --team-b: #fb7185;
+  --team-a: #ef4444; /* Team 1 */
+  --team-b: #3b82f6; /* Team 2 */
 }
 
 @theme inline {
