@@ -3,12 +3,12 @@
 
 const { randomUUID } = require("crypto");
 const { QUESTIONS } = require("./questions");
-<<<<<<< Updated upstream
-const { isCorrect, award } = require("./engine");
+const { award, tallyVotes } = require("./engine");
 const { ITEMS, byId, discountPct, priceFor } = require("./shop");
 
 const PREP_MS = 1000; // buzz is locked for ~1s after a question goes live
 const ANSWER_MS = 15000; // time to type an answer (buzz and steal)
+const VOTE_MS = 12000; // poll window for "zählt trotzdem" / "falsch"
 const FREEZE_MS = 3000; // "Freeze": extra buzzer lock on the target team
 const EXTRA_MS = 5000; // "Extra Zeit": added to the buyer's answer window
 // Seed money. Without it a team that never wins a question has $0 all match, so
@@ -36,13 +36,6 @@ function emptyShop() {
     notices: [], // public sabotage announcements for the current question
   };
 }
-=======
-const { award, tallyVotes } = require("./engine");
-
-const PREP_MS = 1000; // buzz is locked for ~1s after a question goes live
-const ANSWER_MS = 15000; // time to type an answer (buzz and steal)
-const VOTE_MS = 12000; // poll window for "zählt trotzdem" / "falsch"
->>>>>>> Stashed changes
 
 /** @type {Map<string, Room>} */
 const rooms = new Map();
@@ -70,14 +63,12 @@ function getOrCreateRoom(code) {
       lastResult: null,
       revealedAnswer: null,
       timer: null,
-<<<<<<< Updated upstream
+      timer: null,
       shop: emptyShop(),
-=======
       votes: new Map(), // playerId -> boolean (true = zählt)
       pendingGuess: null,
       pendingBy: null,
       pendingKind: null, // "buzz" | "steal"
->>>>>>> Stashed changes
     };
     rooms.set(code, room);
   }
@@ -110,7 +101,6 @@ function publicPlayer(room, id) {
   return { id: p.id, name: p.name, team: p.team };
 }
 
-<<<<<<< Updated upstream
 /**
  * "gans" -> "G··· (4 Zeichen)". Only ever sent to the team that bought the hint.
  * Answers of 1-2 characters (numbers, mostly) get length only -- revealing the
@@ -165,11 +155,7 @@ function serialize(room, viewerId) {
   const sacked = inRound && act.sackedPlayerId === viewerId;
 
   const showQuestion =
-    ["prep", "live", "answering", "stealing", "reveal"].includes(room.phase) && !sacked;
-=======
-function serialize(room, viewerId) {
-  const showQuestion = ["prep", "live", "answering", "stealing", "voting", "reveal"].includes(room.phase);
->>>>>>> Stashed changes
+    ["prep", "live", "answering", "stealing", "voting", "reveal"].includes(room.phase) && !sacked;
   const q = currentQuestion(room);
   let winner = null;
   if (room.phase === "gameover") {
@@ -225,10 +211,7 @@ function serialize(room, viewerId) {
 }
 
 function broadcast(room) {
-<<<<<<< Updated upstream
   // One payload per player -- see serialize(): hints and blackouts are per viewer.
-=======
->>>>>>> Stashed changes
   for (const p of room.players.values()) {
     if (p.connected && p.ws.readyState === 1) {
       try {
@@ -410,13 +393,9 @@ function handleBuzz(room, playerId) {
 function handleAnswer(room, playerId, text) {
   const q = currentQuestion(room);
   if (!q) return;
-<<<<<<< Updated upstream
-  if (!String(text || "").trim()) return; // empty is not a guess
-  if (room.shop.active.sackedPlayerId === playerId) return; // blacked out this round
-=======
   const guess = String(text || "").trim();
   if (!guess) return;
->>>>>>> Stashed changes
+  if (room.shop.active.sackedPlayerId === playerId) return;
   if (room.phase === "answering") {
     if (playerId !== room.buzzedBy) return;
     startVote(room, playerId, guess, "buzz");

@@ -10,14 +10,9 @@ type Outgoing =
   | { type: "start" }
   | { type: "next" }
   | { type: "skip" }
-<<<<<<< Updated upstream
-  | { type: "override"; correct: boolean }
+  | { type: "vote"; correct: boolean }
   | { type: "rematch" }
   | { type: "buy"; itemId: string; targetPlayerId?: string };
-=======
-  | { type: "vote"; correct: boolean }
-  | { type: "rematch" };
->>>>>>> Stashed changes
 
 export interface GameSocket {
   state: GameState | null;

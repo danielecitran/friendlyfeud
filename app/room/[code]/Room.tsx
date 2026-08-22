@@ -443,14 +443,6 @@ export function Room({
         </div>
       )}
 
-<<<<<<< Updated upstream
-      {state.shop && (
-        <Shop
-          shop={state.shop}
-          money={state.money[myTeam]}
-          onBuy={(itemId, targetPlayerId) => send({ type: "buy", itemId, targetPlayerId })}
-        />
-=======
       {state.phase === "voting" && (
         <div className="flex flex-col gap-2">
           <p className="text-sm">
@@ -481,7 +473,14 @@ export function Room({
             </button>
           </div>
         </div>
->>>>>>> Stashed changes
+      )}
+
+      {state.shop && (
+        <Shop
+          shop={state.shop}
+          money={state.money[myTeam]}
+          onBuy={(itemId, targetPlayerId) => send({ type: "buy", itemId, targetPlayerId })}
+        />
       )}
 
       {amHost && (
