@@ -49,6 +49,10 @@ function teamOf(room, playerId) {
   return p ? p.team : null;
 }
 
+function connectedOnTeam(room, team) {
+  return [...room.players.values()].some((p) => p.team === team && p.connected);
+}
+
 function clearTimer(room) {
   if (room.timer) {
     clearTimeout(room.timer);
@@ -141,7 +145,16 @@ function reveal(room, result) {
 function goToSteal(room) {
   clearTimer(room);
   const buzzTeam = teamOf(room, room.buzzedBy);
-  room.stealTeam = buzzTeam === "A" ? "B" : "A";
+  const stealTeam = buzzTeam === "A" ? "B" : "A";
+  if (buzzTeam !== "A" && buzzTeam !== "B") {
+    reveal(room, { correct: false, reason: "no-buzzer" });
+    return;
+  }
+  room.stealTeam = stealTeam;
+  if (!connectedOnTeam(room, stealTeam)) {
+    reveal(room, { correct: false, reason: "no-steal-players" });
+    return;
+  }
   room.phase = "stealing";
   room.deadline = Date.now() + ANSWER_MS;
   broadcast(room);
@@ -151,7 +164,9 @@ function goToSteal(room) {
 }
 
 function applyCorrect(room, team, isSteal) {
+  if (team !== "A" && team !== "B") return;
   const q = currentQuestion(room);
+  if (!q) return;
   const { points, money } = award(q.difficulty, isSteal);
   room.scores[team] += points;
   room.money[team] += money;
@@ -173,6 +188,7 @@ function handleBuzz(room, playerId) {
 function handleAnswer(room, playerId, text) {
   const q = currentQuestion(room);
   if (!q) return;
+  if (!String(text || "").trim()) return; // empty is not a guess
   if (room.phase === "answering") {
     if (playerId !== room.buzzedBy) return; // only the buzzing player may answer
     if (isCorrect(text, q.answers)) applyCorrect(room, teamOf(room, playerId), false);
@@ -207,7 +223,11 @@ function handleNext(room) {
   }
 }
 
-function handleStart(room) {
+function handleStart(room, ws) {
+  if (!connectedOnTeam(room, "A") || !connectedOnTeam(room, "B")) {
+    send(ws, { type: "error", message: "Beide Teams brauchen mindestens eine Person." });
+    return;
+  }
   room.match = buildMatch();
   room.roundIndex = 0;
   room.scores = { A: 0, B: 0 };
@@ -290,7 +310,7 @@ function createHub() {
           handleAnswer(room, ws.playerId, msg.text);
           break;
         case "start":
-          if (isHost && (room.phase === "lobby" || room.phase === "gameover")) handleStart(room);
+          if (isHost && (room.phase === "lobby" || room.phase === "gameover")) handleStart(room, ws);
           break;
         case "next":
           if (isHost) handleNext(room);
@@ -315,6 +335,10 @@ function createHub() {
       const p = room.players.get(ws.playerId);
       if (p) {
         p.connected = false;
+        if (room.hostId === ws.playerId) {
+          const nextHost = [...room.players.values()].find((x) => x.connected);
+          room.hostId = nextHost ? nextHost.id : null;
+        }
         broadcast(room);
       }
     });

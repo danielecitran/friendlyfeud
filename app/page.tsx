@@ -24,76 +24,61 @@ export default function Home() {
   };
 
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-8 p-6">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <div className="text-team-a">
-          <Goose mood="idle" size={140} />
-        </div>
-        <h1 className="text-4xl font-black tracking-tight">Friendly Feud</h1>
-        <p className="max-w-sm text-slate-400">
-          Zwei Teams, ein Buzzer-Duell. Wer zuerst buzzert, darf antworten — falsch, und das
-          andere Team klaut die Punkte.
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 p-6">
+      <div className="text-center">
+        <Goose mood="idle" size={80} />
+        <h1 className="mt-2 text-2xl font-bold">Friendly Feud</h1>
+        <p className="mt-1 text-sm">
+          Zwei Teams. Wer zuerst buzzert, darf antworten. Falsch = das andere Team darf stehlen.
         </p>
       </div>
 
-      <div className="w-full max-w-sm space-y-4 rounded-2xl bg-slate-800/60 p-6 ring-1 ring-white/10">
-        <label className="block">
-          <span className="mb-1 block text-sm text-slate-400">Dein Name</span>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="z. B. Lasse"
-            className="w-full rounded-lg bg-slate-900 px-3 py-2 outline-none ring-1 ring-white/10 focus:ring-team-a"
-          />
+      <label className="block">
+        <span className="mb-1 block text-sm">Name</span>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Dein Name"
+          className="w-full border border-neutral-400 bg-white px-2 py-1"
+        />
+      </label>
+
+      <fieldset>
+        <legend className="mb-1 text-sm">Team</legend>
+        <label className="mr-4">
+          <input type="radio" name="team" checked={team === "A"} onChange={() => setTeam("A")} /> Team
+          1
         </label>
+        <label>
+          <input type="radio" name="team" checked={team === "B"} onChange={() => setTeam("B")} /> Team
+          2
+        </label>
+      </fieldset>
 
-        <div>
-          <span className="mb-1 block text-sm text-slate-400">Team</span>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={() => setTeam("A")}
-              className={`rounded-lg py-2 font-bold ring-1 transition ${
-                team === "A" ? "bg-team-a text-slate-900 ring-team-a" : "bg-slate-900 ring-white/10"
-              }`}
-            >
-              Team 1
-            </button>
-            <button
-              onClick={() => setTeam("B")}
-              className={`rounded-lg py-2 font-bold ring-1 transition ${
-                team === "B" ? "bg-team-b text-slate-900 ring-team-b" : "bg-slate-900 ring-white/10"
-              }`}
-            >
-              Team 2
-            </button>
-          </div>
-        </div>
-
-        <div className="flex gap-2">
-          <input
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-            placeholder="RAUMCODE"
-            maxLength={6}
-            className="w-full rounded-lg bg-slate-900 px-3 py-2 uppercase tracking-widest outline-none ring-1 ring-white/10 focus:ring-team-a"
-          />
-          <button
-            onClick={() => go(code)}
-            disabled={!name.trim() || !code.trim()}
-            className="shrink-0 rounded-lg bg-team-a px-4 py-2 font-bold text-slate-900 disabled:opacity-40"
-          >
-            Beitreten
-          </button>
-        </div>
-
+      <div className="flex gap-2">
+        <input
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase())}
+          placeholder="RAUMCODE"
+          maxLength={6}
+          className="w-full border border-neutral-400 bg-white px-2 py-1 uppercase"
+        />
         <button
-          onClick={() => go(randomCode())}
-          disabled={!name.trim()}
-          className="w-full rounded-lg bg-white/10 py-2 font-semibold hover:bg-white/20 disabled:opacity-40"
+          onClick={() => go(code)}
+          disabled={!name.trim() || !code.trim()}
+          className="border border-neutral-700 bg-neutral-200 px-3 py-1 disabled:opacity-40"
         >
-          Neuen Raum erstellen
+          Beitreten
         </button>
       </div>
+
+      <button
+        onClick={() => go(randomCode())}
+        disabled={!name.trim()}
+        className="border border-neutral-700 bg-neutral-200 py-1 disabled:opacity-40"
+      >
+        Neuen Raum erstellen
+      </button>
     </main>
   );
 }
