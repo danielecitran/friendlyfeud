@@ -7,7 +7,7 @@
 const QUESTIONS = [
   {
     prompt: "Welches Tier ist das Maskottchen dieses Spiels?",
-    answers: ["gans", "goose", "ente"],
+    answers: ["gans", "goose"],
     difficulty: 1,
     category: "Meta",
   },
@@ -48,8 +48,8 @@ const QUESTIONS = [
     category: "Chemie",
   },
   {
-    prompt: "Wie heißt der längste Fluss der Welt?",
-    answers: ["nil", "amazonas"],
+    prompt: "Wie heißt der längste Fluss Afrikas?",
+    answers: ["nil"],
     difficulty: 5,
     category: "Geografie",
   },
