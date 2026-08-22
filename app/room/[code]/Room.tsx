@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGameSocket } from "../../lib/useGameSocket";
 import { statusLine, teamLabel } from "../../lib/gameUi";
+import { playBuzzSound, playWinSound } from "../../lib/playGameSound";
+import { btnAccent, inputField, linkPillDark } from "../../lib/uiClasses";
 import { useCountdown } from "../../lib/useCountdown";
 import type { GooseMood } from "./Goose";
 import type { Team } from "../../lib/types";
@@ -11,6 +13,7 @@ import { PlayHud } from "./arena/PlayHud";
 import { GameHeader } from "./arena/GameHeader";
 import { RefereeStage } from "./arena/RefereeStage";
 import { TeamBuzzer } from "./arena/TeamBuzzer";
+import { GameOverCelebration } from "./arena/GameOverCelebration";
 
 export function Room({
   code,
@@ -63,6 +66,37 @@ export function Room({
 
   const live = state?.phase === "live";
   const lobbyBuzz = state?.phase === "lobby" && bothTeamsReady;
+  const lastBuzzRef = useRef<string | null>(null);
+  const buzzSoundReadyRef = useRef(false);
+  const prevPhaseRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!state) return;
+    const prev = prevPhaseRef.current;
+    prevPhaseRef.current = state.phase;
+    if (state.phase === "gameover" && prev !== "gameover" && prev !== null) {
+      playWinSound();
+    }
+  }, [state?.phase, state]);
+
+  useEffect(() => {
+    if (!state) return;
+    const buzzId = state.buzzedBy?.id ?? null;
+    if (!buzzSoundReadyRef.current) {
+      buzzSoundReadyRef.current = true;
+      lastBuzzRef.current = buzzId;
+      return;
+    }
+    if (!buzzId) {
+      lastBuzzRef.current = null;
+      return;
+    }
+    if (buzzId !== lastBuzzRef.current) {
+      playBuzzSound();
+      lastBuzzRef.current = buzzId;
+    }
+  }, [state?.buzzedBy?.id, state]);
+
   useEffect(() => {
     if (!live && !lobbyBuzz) return;
     const onKey = (e: KeyboardEvent) => {
@@ -84,7 +118,7 @@ export function Room({
           value={joinName}
           onChange={(e) => setJoinName(e.target.value)}
           placeholder="Dein Name"
-          className="rounded-xl border border-stroke bg-white px-3 py-2 text-ink outline-none"
+          className={inputField}
         />
         <div className="flex gap-4 text-sm">
           {(["A", "B"] as Team[]).map((t) => (
@@ -101,9 +135,7 @@ export function Room({
         </div>
         <a
           href={`/room/${code}?name=${encodeURIComponent(joinName)}&team=${joinTeam}`}
-          className={`rounded-xl bg-gold py-3 text-center font-bold text-ink ${
-            joinName.trim() ? "" : "pointer-events-none opacity-35"
-          }`}
+          className={`${btnAccent} ${joinName.trim() ? "" : "pointer-events-none opacity-35"}`}
         >
           Mitspielen
         </a>
@@ -151,7 +183,7 @@ export function Room({
         </p>
         <a
           href="/"
-          className="mt-2 rounded-xl bg-cream/15 px-4 py-2.5 text-sm font-medium text-cream hover:bg-cream/25"
+          className={`mt-2 ${linkPillDark}`}
         >
           Spiel verlassen
         </a>
@@ -168,10 +200,14 @@ export function Room({
         showRound={state.phase !== "lobby" && state.phase !== "gameover"}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5">
-        <p className="max-w-md text-center text-sm text-muted">
-          {statusLine(state, { amHost, autoHost })}
-        </p>
+      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-5">
+        <GameOverCelebration state={state} myTeam={myTeam} />
+
+        {state.phase !== "gameover" && (
+          <p className="max-w-md text-center text-sm text-muted">
+            {statusLine(state, { amHost, autoHost })}
+          </p>
+        )}
 
         <div className="grid w-full grid-cols-3 items-center gap-4 sm:gap-10 lg:gap-16">
           <div className="justify-self-start">

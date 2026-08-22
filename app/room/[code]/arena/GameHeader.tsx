@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { linkPill } from "../../../lib/uiClasses";
 
 export function GameHeader({
   code,
@@ -26,10 +27,7 @@ export function GameHeader({
         <span className="flex-1" aria-hidden />
       )}
 
-      <Link
-        href="/"
-        className="inline-flex shrink-0 items-center gap-2 rounded-full border border-ink/10 bg-cream/90 px-4 py-2 text-sm font-medium text-ink shadow-sm transition-all hover:border-ink/20 hover:bg-cream hover:shadow-md active:scale-[0.98]"
-      >
+      <Link href="/" className={linkPill}>
         <svg
           aria-hidden
           className="h-4 w-4 text-muted"

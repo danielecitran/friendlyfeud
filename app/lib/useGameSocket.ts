@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { playJoinSound } from "./playGameSound";
 import type { GameState, Team } from "./types";
 
 type Outgoing =
@@ -64,9 +65,11 @@ export function useGameSocket(code: string, name: string, team: Team): GameSocke
         if (disposed) return;
         const msg = JSON.parse(ev.data);
         if (msg.type === "welcome") {
+          const hadSavedId = sessionStorage.getItem(storageKey);
           sessionStorage.setItem(storageKey, msg.playerId);
           setPlayerId(msg.playerId);
           setError(null);
+          if (!hadSavedId) playJoinSound();
         } else if (msg.type === "error") {
           setError(typeof msg.message === "string" ? msg.message : "Beitritt fehlgeschlagen.");
           disposed = true;
