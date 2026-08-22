@@ -260,6 +260,7 @@ export function Room({
   const amHost = playerId === state.hostId;
   const autoHost = state.autoHost;
   const canRun = autoHost || amHost;
+  const canModerate = amHost && !autoHost;
   const amBuzzer = state.buzzedBy?.id === playerId;
   const canSteal = state.phase === "stealing" && myTeam === state.stealTeam;
   const myTurn = (state.phase === "answering" && amBuzzer) || canSteal;
@@ -500,7 +501,7 @@ export function Room({
         />
       )}
 
-      {canRun && (
+      {canModerate && (
         <div className="flex flex-wrap gap-2 text-sm">
           {state.phase !== "reveal" && (
             <button
@@ -515,11 +516,7 @@ export function Room({
               onClick={() => send({ type: "next" })}
               className="border border-neutral-700 bg-neutral-200 px-3 py-1"
             >
-              {state.round.index + 1 < state.round.total
-                ? autoHost
-                  ? "Weiter (Shop überspringen)"
-                  : "Nächste Frage"
-                : "Endstand"}
+              {state.round.index + 1 < state.round.total ? "Nächste Frage" : "Endstand"}
             </button>
           )}
         </div>

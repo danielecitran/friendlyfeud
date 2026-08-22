@@ -606,10 +606,10 @@ function createHub() {
           if (canRun && (room.phase === "lobby" || room.phase === "gameover")) handleStart(room, ws);
           break;
         case "next":
-          if (canRun) handleNext(room);
+          if (isHost && !auto) handleNext(room);
           break;
         case "skip":
-          if (canRun) handleSkip(room);
+          if (isHost && !auto) handleSkip(room);
           break;
         case "vote":
           handleVote(room, ws.playerId, !!msg.correct);
