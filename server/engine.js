@@ -32,13 +32,26 @@ function levenshtein(a, b) {
   return prev[n];
 }
 
-/** Is `guess` an accepted answer? Exact after normalize, or Levenshtein <= 1. */
+/**
+ * How much typo tolerance an answer earns. Short answers get none: with a flat
+ * tolerance of 1, every single character would match "8", and "1988" would pass
+ * for "1989". Numbers are always exact for the same reason.
+ */
+function toleranceFor(answer) {
+  if (/\d/.test(answer)) return 0; // years, counts: must be exact
+  if (answer.length <= 4) return 0;
+  if (answer.length <= 7) return 1;
+  return 2;
+}
+
+/** Is `guess` an accepted answer? Exact after normalize, or within length-scaled edit distance. */
 function isCorrect(guess, acceptedAnswers) {
   const g = normalize(guess);
   if (!g) return false;
   return acceptedAnswers.some((ans) => {
     const a = normalize(ans);
-    return g === a || levenshtein(g, a) <= 1;
+    if (g === a) return true;
+    return levenshtein(g, a) <= toleranceFor(a);
   });
 }
 
@@ -51,4 +64,4 @@ function award(difficulty, isSteal) {
   };
 }
 
-module.exports = { normalize, levenshtein, isCorrect, award };
+module.exports = { normalize, levenshtein, isCorrect, award, toleranceFor };

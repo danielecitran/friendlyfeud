@@ -56,7 +56,7 @@ export default function Home() {
                 team === "A" ? "bg-team-a text-slate-900 ring-team-a" : "bg-slate-900 ring-white/10"
               }`}
             >
-              Team A
+              Team 1
             </button>
             <button
               onClick={() => setTeam("B")}
@@ -64,7 +64,7 @@ export default function Home() {
                 team === "B" ? "bg-team-b text-slate-900 ring-team-b" : "bg-slate-900 ring-white/10"
               }`}
             >
-              Team B
+              Team 2
             </button>
           </div>
         </div>
