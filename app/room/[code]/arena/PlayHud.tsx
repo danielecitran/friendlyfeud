@@ -13,6 +13,7 @@ import {
   btnVote,
   inputField,
 } from "../../../lib/uiClasses";
+import { unlockGameAudio } from "../../../lib/playGameSound";
 import { useCountdown } from "../../../lib/useCountdown";
 import type { GameState, ShopView, Team } from "../../../lib/types";
 
@@ -158,7 +159,10 @@ export function PlayHud({
           ) : amHost ? (
             <button
               type="button"
-              onClick={() => onSend({ type: "start" })}
+              onClick={() => {
+                unlockGameAudio();
+                onSend({ type: "start" });
+              }}
               className={`w-full ${btnPrimary}`}
               disabled={!bothTeamsReady}
             >
@@ -224,7 +228,10 @@ export function PlayHud({
         (canRun ? (
           <button
             type="button"
-            onClick={() => onSend({ type: "rematch" })}
+            onClick={() => {
+              unlockGameAudio();
+              onSend({ type: "rematch" });
+            }}
             className={`w-full ${btnPrimary}`}
           >
             Nochmal spielen

@@ -1,36 +1,155 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Friendly Feud
 
-## Getting Started
+Multiplayer-Buzzerspiel im Stil von „Family Feud“: Zwei Teams treten in Echtzeit gegeneinander an, buzzern um Antwortrecht und kämpfen um Punkte. Der Raum-Host (oder ein Auto-Host-Modus) steuert den Ablauf; alle Spieler sehen denselben Spielstand live über WebSockets.
 
-First, run the development server:
+## Contributors
+
+- **Daniele Citran**
+- **Kevin Rechsteiner**
+- **Lasse Nothelfer**
+
+## Tech Stack
+
+| Bereich | Technologie |
+|---------|-------------|
+| Frontend | [Next.js 16](https://nextjs.org) (App Router), React 19, TypeScript, Tailwind CSS, Motion |
+| Backend | Custom Node.js-Server (`server.js`) mit WebSocket-Hub |
+| Echtzeit | `ws` — Spielzustand wird als Snapshots an alle Clients gebroadcastet |
+| Laufzeit | Node.js **22.x** |
+
+## Voraussetzungen
+
+- **Node.js 22.x** ([nodejs.org](https://nodejs.org/) oder via [nvm](https://github.com/nvm-sh/nvm))
+- **npm** (wird mit Node mitgeliefert)
+
+Version prüfen:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+node -v   # sollte v22.x anzeigen
+npm -v
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Mit nvm (empfohlen, falls mehrere Node-Versionen installiert sind):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+nvm install 22
+nvm use 22
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Projekt lokal aufsetzen
 
-## Learn More
+### 1. Repository klonen
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+git clone https://github.com/danielecitran/friendlyfeud.git
+cd friendlyfeud
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### 2. Abhängigkeiten installieren
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm install
+```
 
-## Deploy on Vercel
+Es werden keine `.env`-Dateien benötigt — das Projekt läuft ohne externe API-Keys oder Datenbank out of the box. Spielräume und Zustand liegen im Speicher des Servers (In-Memory).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### 3. Entwicklungsserver starten
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+NODE_ENV=development npm run dev
+```
+
+Der Server startet einen **Custom Server**, der Next.js (Frontend + HMR) und den Spiel-WebSocket (`/ws`) auf **einem Port** vereint.
+
+| Einstellung | Standard |
+|-------------|----------|
+| URL | [http://localhost:8080](http://localhost:8080) |
+| Port | `8080` (überschreibbar via `PORT`) |
+| WebSocket | `ws://localhost:8080/ws` |
+
+> **Hinweis:** `NODE_ENV=development` ist für lokale Entwicklung wichtig — damit Next.js Hot Reload und Dev-Modus aktiv sind. Ohne diese Variable startet der Server im Produktionsmodus.
+
+Port ändern (optional):
+
+```bash
+PORT=3000 NODE_ENV=development npm run dev
+```
+
+### 4. Im Browser öffnen
+
+[http://localhost:8080](http://localhost:8080)
+
+## Produktions-Build (lokal testen)
+
+```bash
+npm run build
+NODE_ENV=production npm start
+```
+
+Alternativ (Standard-Produktionsmodus ohne explizites `NODE_ENV`):
+
+```bash
+npm run build
+npm start
+```
+
+Die App ist danach ebenfalls unter [http://localhost:8080](http://localhost:8080) erreichbar.
+
+## Spielen — Kurzanleitung
+
+1. **Raum erstellen** — Name und Team wählen, „Neuen Raum erstellen“, dann „Raum betreten“.
+2. **Link teilen** — Andere Spieler öffnen die Startseite, geben den **Raumcode** ein und treten einem Team bei (max. **3 Spieler pro Team**).
+3. **Spiel starten** — Sobald beide Teams besetzt sind, startet der Host das Spiel (im Auto-Host-Modus nach kurzem Countdown automatisch).
+4. **Buzzern** — Bei jeder Frage buzzert das schnellere Team; die Antwort wird vom Gegnerteam bewertet.
+5. **Shop** — Zwischen den Runden können Teams mit verdientem Geld Items kaufen (Freeze, Extra-Zeit, Hinweis, …).
+6. **Rematch** — Nach Spielende kann der Host „Nochmal spielen“ wählen.
+
+**Tipp:** Browser blockieren Audio ohne Nutzerinteraktion. Einmal irgendwo klicken (z. B. Buzzer oder „Spiel starten“), damit Sounds zuverlässig abspielen.
+
+## Nützliche Befehle
+
+| Befehl | Beschreibung |
+|--------|--------------|
+| `npm run dev` | Entwicklungsserver (mit `NODE_ENV=development` empfohlen) |
+| `npm run build` | Next.js-Produktionsbuild |
+| `npm start` | Produktionsserver starten (nach `build`) |
+| `npm run lint` | ESLint ausführen |
+
+## Projektstruktur
+
+```
+friendlyfeud/
+├── app/                  # Next.js Frontend (Seiten, Komponenten, Hooks)
+│   ├── page.tsx          # Startseite — Raum erstellen / beitreten
+│   ├── room/[code]/      # Spielraum (Arena, Buzzer, HUD)
+│   └── lib/              # Client-Logik (WebSocket, Sounds, UI-Helfer)
+├── server/               # Spiel-Backend (In-Memory)
+│   ├── hub.js            # Räume, WebSocket, State Machine
+│   ├── engine.js         # Punkte & Abstimmungslogik
+│   ├── questions.js      # Fragenkatalog
+│   └── shop.js           # Shop-Items
+├── public/game/          # Spiel-Assets (Sounds, Schiedsrichter-Video, Buzzer-Grafiken)
+├── server.js             # HTTP-Server + WebSocket + Next.js
+└── package.json
+```
+
+## API (intern)
+
+| Endpoint | Methode | Beschreibung |
+|----------|---------|--------------|
+| `/api/rooms` | `POST` | Neuen Raum anlegen |
+| `/api/rooms?code=XXXX` | `GET` | Prüfen, ob ein Raum existiert |
+| `/ws` | WebSocket | Spielbeitritt, Buzzer, Antworten, State-Updates |
+
+## Deployment
+
+Das Projekt ist für einen **Single-Process-Deploy** ausgelegt (`Procfile`: `web: node server.js`). Der Port wird über die Umgebungsvariable `PORT` gesetzt (Standard: `8080`).
+
+```bash
+npm run build
+npm start
+```
+
+## Lizenz
+
+Privates Projekt — siehe Repository-Inhaber.
