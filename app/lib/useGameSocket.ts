@@ -11,7 +11,8 @@ type Outgoing =
   | { type: "next" }
   | { type: "skip" }
   | { type: "override"; correct: boolean }
-  | { type: "rematch" };
+  | { type: "rematch" }
+  | { type: "buy"; itemId: string; targetPlayerId?: string };
 
 export interface GameSocket {
   state: GameState | null;
@@ -68,6 +69,9 @@ export function useGameSocket(code: string, name: string, team: Team): GameSocke
           // here at receipt -- device clocks drift from the server's by seconds.
           next.deadlineLocal =
             next.deadline != null ? Date.now() + (next.deadline - next.serverNow) : null;
+          next.frozenLocal = next.frozen
+            ? Date.now() + (next.frozen.until - next.serverNow)
+            : null;
           setState(next);
         }
       };

@@ -25,6 +25,31 @@ export interface LastResult {
   reason?: string;
 }
 
+export interface ShopItem {
+  id: string;
+  name: string;
+  desc: string;
+  cost: number;
+  /** Price after the trailing-team discount. */
+  price: number;
+  needsTarget: boolean;
+}
+
+export interface ShopView {
+  open: boolean;
+  discountPct: number;
+  alreadyBought: boolean;
+  nextDifficulty: number | null;
+  items: ShopItem[];
+  /** Connected opponents, for items that target one person. */
+  targets: { id: string; name: string }[];
+  purchased: { id: string; name: string; targetName: string | null }[];
+}
+
+export type Notice =
+  | { kind: "freeze"; byTeam: Team }
+  | { kind: "sack"; byTeam: Team; targetName: string };
+
 export interface GameState {
   code: string;
   phase: Phase;
@@ -44,4 +69,17 @@ export interface GameState {
   lastResult: LastResult | null;
   answer: string | null;
   winner: Team | "TIE" | null;
+
+  // --- shop / powerups ---
+  /** This device's player is blacked out this round ("Sack über den Kopf"). */
+  sacked: boolean;
+  /** Only sent to the team that bought the hint. */
+  hint: string | null;
+  frozen: { team: Team; until: number } | null;
+  /** `frozen.until` rebased onto this device's clock. Set by useGameSocket. */
+  frozenLocal?: number | null;
+  /** Public sabotage announcements for the current question. */
+  notices: Notice[];
+  /** Null until the player is in a team. */
+  shop: ShopView | null;
 }

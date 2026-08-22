@@ -2,10 +2,113 @@
 
 import { useEffect, useState } from "react";
 import { useGameSocket } from "../../lib/useGameSocket";
-import type { GameState, Player, Team } from "../../lib/types";
+import type { GameState, Notice, Player, ShopView, Team } from "../../lib/types";
 import { Goose, type GooseMood } from "./Goose";
 
 const label = (t: Team) => (t === "A" ? "1" : "2");
+
+function noticeText(n: Notice): string {
+  if (n.kind === "freeze") return `Team ${label(n.byTeam)} hat Freeze eingesetzt.`;
+  return `Team ${label(n.byTeam)} hat ${n.targetName} einen Sack über den Kopf gezogen.`;
+}
+
+/** Counts the remaining freeze on the buzzer. Deadline is already device-local. */
+function FreezeNote({ frozenLocal, mine }: { frozenLocal: number; mine: boolean }) {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(id);
+  }, []);
+  if (now === null || now >= frozenLocal) return null;
+  const secs = ((frozenLocal - now) / 1000).toFixed(1);
+  return (
+    <p className="border border-neutral-700 bg-neutral-200 px-2 py-1 text-sm font-bold">
+      {mine ? `Euer Buzzer ist eingefroren: ${secs}s` : `Gegner eingefroren: ${secs}s`}
+    </p>
+  );
+}
+
+function Shop({
+  shop,
+  money,
+  onBuy,
+}: {
+  shop: ShopView;
+  money: number;
+  onBuy: (itemId: string, targetPlayerId?: string) => void;
+}) {
+  const [picking, setPicking] = useState<string | null>(null);
+
+  if (!shop.open) return null;
+
+  return (
+    <div className="border border-neutral-400 bg-white p-3">
+      <div className="flex justify-between font-bold">
+        <span>Shop</span>
+        <span>${money}</span>
+      </div>
+      <p className="text-sm">
+        Nächste Frage: {"*".repeat(shop.nextDifficulty ?? 0)}
+        {"-".repeat(Math.max(0, 5 - (shop.nextDifficulty ?? 0)))}
+        {shop.discountPct > 0 && ` · Rückstand-Rabatt -${shop.discountPct}%`}
+      </p>
+
+      {shop.alreadyBought ? (
+        <p className="mt-2 text-sm">
+          Gekauft:{" "}
+          {shop.purchased
+            .map((p) => (p.targetName ? `${p.name} (${p.targetName})` : p.name))
+            .join(", ")}
+          . Wirkt bei der nächsten Frage.
+        </p>
+      ) : (
+        <div className="mt-2 flex flex-col gap-2">
+          {shop.items.map((item) => {
+            const affordable = money >= item.price;
+            const isPicking = picking === item.id;
+            return (
+              <div key={item.id} className="border border-neutral-300 p-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold">{item.name}</span>
+                  <button
+                    onClick={() => {
+                      if (item.needsTarget) setPicking(isPicking ? null : item.id);
+                      else onBuy(item.id);
+                    }}
+                    disabled={!affordable || (item.needsTarget && shop.targets.length === 0)}
+                    className="border border-neutral-700 bg-neutral-200 px-2 py-1 text-sm disabled:opacity-40"
+                  >
+                    ${item.price}
+                    {item.price !== item.cost && (
+                      <span className="ml-1 text-neutral-500 line-through">${item.cost}</span>
+                    )}
+                  </button>
+                </div>
+                <p className="text-sm text-neutral-600">{item.desc}</p>
+                {isPicking && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {shop.targets.map((t) => (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          onBuy(item.id, t.id);
+                          setPicking(null);
+                        }}
+                        className="border border-neutral-700 bg-neutral-200 px-2 py-1 text-sm"
+                      >
+                        {t.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Stars({ n }: { n: number }) {
   return <span>{"*".repeat(n)}{"-".repeat(Math.max(0, 5 - n))}</span>;
@@ -237,10 +340,34 @@ export function Room({
     );
   }
 
+  // "Sack über den Kopf": the server withholds the question entirely, so there
+  // is nothing to leak here -- this is just the screen the target stares at.
+  if (state.sacked) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-3 bg-black p-6 text-center text-white">
+        <p className="text-2xl font-bold">Sack über dem Kopf</p>
+        <p>Das Gegnerteam hat dich sabotiert.</p>
+        <p className="text-sm text-neutral-400">
+          Du siehst diese Runde nichts und kannst nicht buzzern. Ab der nächsten Frage bist du
+          wieder dabei.
+        </p>
+      </main>
+    );
+  }
+
   const q = state.question;
+  const frozenIsMine = state.frozen?.team === myTeam;
   return (
     <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-4 p-4">
       {header}
+
+      {state.notices.length > 0 && (
+        <div className="border border-neutral-700 bg-neutral-200 p-2 text-sm">
+          {state.notices.map((n, i) => (
+            <p key={i}>{noticeText(n)}</p>
+          ))}
+        </div>
+      )}
 
       <div className="flex gap-3">
         <TeamList team="A" players={teamA} meId={playerId} scores={state.scores.A} money={state.money.A} />
@@ -272,9 +399,18 @@ export function Room({
               </p>
             </div>
             <p className="mt-2 text-sm">{statusLine(state)}</p>
+            {state.hint && (
+              <p className="mt-1 border border-neutral-300 px-2 py-1 text-sm">
+                Hinweis: <strong>{state.hint}</strong>
+              </p>
+            )}
           </>
         )}
       </div>
+
+      {state.frozen && state.frozenLocal && (
+        <FreezeNote frozenLocal={state.frozenLocal} mine={frozenIsMine} />
+      )}
 
       {state.phase === "live" && (
         <button
@@ -302,6 +438,14 @@ export function Room({
             OK
           </button>
         </div>
+      )}
+
+      {state.shop && (
+        <Shop
+          shop={state.shop}
+          money={state.money[myTeam]}
+          onBuy={(itemId, targetPlayerId) => send({ type: "buy", itemId, targetPlayerId })}
+        />
       )}
 
       {amHost && (

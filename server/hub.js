@@ -4,9 +4,37 @@
 const { randomUUID } = require("crypto");
 const { QUESTIONS } = require("./questions");
 const { isCorrect, award } = require("./engine");
+const { ITEMS, byId, discountPct, priceFor } = require("./shop");
 
 const PREP_MS = 1000; // buzz is locked for ~1s after a question goes live
 const ANSWER_MS = 15000; // time to type an answer (buzz and steal)
+const FREEZE_MS = 3000; // "Freeze": extra buzzer lock on the target team
+const EXTRA_MS = 5000; // "Extra Zeit": added to the buyer's answer window
+// Seed money. Without it a team that never wins a question has $0 all match, so
+// the trailing-team discount would be a discount on an empty wallet -- the shop
+// would be dead for exactly the team it is meant to help.
+const START_MONEY = 100;
+
+/** Effects in force for the current question. Rebuilt every question. */
+function emptyEffects() {
+  return {
+    freezeTeam: null, // team whose buzzer is delayed
+    freezeUntil: null, // absolute time the delay ends
+    extraTime: { A: false, B: false },
+    hint: { A: false, B: false },
+    sackedPlayerId: null, // this player sees a black screen this round
+    sackedByTeam: null,
+  };
+}
+
+function emptyShop() {
+  return {
+    pending: { A: [], B: [] }, // bought during this reveal, applied next question
+    bought: { A: false, B: false }, // one purchase per team per round
+    active: emptyEffects(),
+    notices: [], // public sabotage announcements for the current question
+  };
+}
 
 /** @type {Map<string, Room>} */
 const rooms = new Map();
@@ -34,6 +62,7 @@ function getOrCreateRoom(code) {
       lastResult: null,
       revealedAnswer: null,
       timer: null,
+      shop: emptyShop(),
     };
     rooms.set(code, room);
   }
@@ -66,8 +95,61 @@ function publicPlayer(room, id) {
   return { id: p.id, name: p.name, team: p.team };
 }
 
-function serialize(room) {
-  const showQuestion = ["prep", "live", "answering", "stealing", "reveal"].includes(room.phase);
+/**
+ * "gans" -> "G··· (4 Zeichen)". Only ever sent to the team that bought the hint.
+ * Answers of 1-2 characters (numbers, mostly) get length only -- revealing the
+ * first character of "8" would hand over the whole answer.
+ */
+function hintFor(q) {
+  const a = String((q.answers && q.answers[0]) || "");
+  if (!a) return null;
+  if (a.length <= 2) return `${"·".repeat(a.length)} (${a.length} Zeichen)`;
+  return `${a[0].toUpperCase()}${"·".repeat(a.length - 1)} (${a.length} Zeichen)`;
+}
+
+/** The shop as one team sees it: their prices, their purchases, their targets. */
+function buildShopView(room, team) {
+  if (team !== "A" && team !== "B") return null;
+  const nextQ = room.match[room.roundIndex + 1] || null;
+  return {
+    // Shop is open during reveal, and only while a next question still exists.
+    open: room.phase === "reveal" && room.roundIndex + 1 < room.match.length,
+    discountPct: discountPct(room.scores, team),
+    alreadyBought: room.shop.bought[team],
+    nextDifficulty: nextQ ? nextQ.difficulty : null,
+    items: ITEMS.map((i) => ({
+      id: i.id,
+      name: i.name,
+      desc: i.desc,
+      cost: i.cost,
+      price: priceFor(i.id, room.scores, team),
+      needsTarget: i.needsTarget,
+    })),
+    targets: [...room.players.values()]
+      .filter((p) => p.team !== team && p.connected)
+      .map((p) => ({ id: p.id, name: p.name })),
+    purchased: room.shop.pending[team].map((p) => ({
+      id: p.id,
+      name: byId.get(p.id) ? byId.get(p.id).name : p.id,
+      targetName: p.targetPlayerId ? (room.players.get(p.targetPlayerId) || {}).name || null : null,
+    })),
+  };
+}
+
+/**
+ * Serialized per viewer, not once for the room: the hint must reach only the
+ * team that paid for it, and a sacked player must not receive the question text
+ * at all (hiding it client-side would leave it readable in devtools).
+ */
+function serialize(room, viewerId) {
+  const viewer = room.players.get(viewerId);
+  const vTeam = viewer ? viewer.team : null;
+  const act = room.shop.active;
+  const inRound = ["prep", "live", "answering", "stealing"].includes(room.phase);
+  const sacked = inRound && act.sackedPlayerId === viewerId;
+
+  const showQuestion =
+    ["prep", "live", "answering", "stealing", "reveal"].includes(room.phase) && !sacked;
   const q = currentQuestion(room);
   let winner = null;
   if (room.phase === "gameover") {
@@ -76,6 +158,14 @@ function serialize(room) {
   return {
     type: "state",
     state: {
+      sacked,
+      hint: inRound && vTeam && act.hint[vTeam] && q ? hintFor(q) : null,
+      frozen:
+        act.freezeTeam && act.freezeUntil
+          ? { team: act.freezeTeam, until: act.freezeUntil }
+          : null,
+      notices: room.shop.notices,
+      shop: buildShopView(room, vTeam),
       code: room.code,
       phase: room.phase,
       players: [...room.players.values()].map((p) => ({
@@ -103,11 +193,11 @@ function serialize(room) {
 }
 
 function broadcast(room) {
-  const msg = JSON.stringify(serialize(room));
+  // One payload per player -- see serialize(): hints and blackouts are per viewer.
   for (const p of room.players.values()) {
     if (p.connected && p.ws.readyState === 1) {
       try {
-        p.ws.send(msg);
+        p.ws.send(JSON.stringify(serialize(room, p.id)));
       } catch {
         /* ignore broken pipe */
       }
@@ -117,8 +207,39 @@ function broadcast(room) {
 
 // ---- State transitions ----
 
+/** Turn everything bought during the last reveal into this question's effects. */
+function promotePurchases(room) {
+  const active = emptyEffects();
+  const notices = [];
+  for (const team of ["A", "B"]) {
+    const opp = team === "A" ? "B" : "A";
+    for (const p of room.shop.pending[team]) {
+      if (p.id === "freeze") {
+        active.freezeTeam = opp;
+        notices.push({ kind: "freeze", byTeam: team });
+      } else if (p.id === "extrazeit") {
+        active.extraTime[team] = true;
+      } else if (p.id === "hinweis") {
+        active.hint[team] = true;
+      } else if (p.id === "sack") {
+        const target = room.players.get(p.targetPlayerId);
+        if (target) {
+          active.sackedPlayerId = target.id;
+          active.sackedByTeam = team;
+          notices.push({ kind: "sack", byTeam: team, targetName: target.name });
+        }
+      }
+    }
+  }
+  room.shop.active = active;
+  room.shop.notices = notices; // buffs stay silent; sabotage is announced
+  room.shop.pending = { A: [], B: [] };
+  room.shop.bought = { A: false, B: false };
+}
+
 function startQuestion(room) {
   clearTimer(room);
+  promotePurchases(room);
   room.phase = "prep";
   room.buzzedBy = null;
   room.stealTeam = null;
@@ -128,6 +249,10 @@ function startQuestion(room) {
   broadcast(room);
   room.timer = setTimeout(() => {
     room.phase = "live"; // buzzers open
+    // The freeze clock starts now, not at prep, so it always costs a full 3s.
+    if (room.shop.active.freezeTeam) {
+      room.shop.active.freezeUntil = Date.now() + FREEZE_MS;
+    }
     broadcast(room);
   }, PREP_MS);
 }
@@ -135,6 +260,9 @@ function startQuestion(room) {
 function reveal(room, result) {
   clearTimer(room);
   const q = currentQuestion(room);
+  // Effects last exactly one question: lift the blackout so the sacked player
+  // sees the answer and can shop along with everyone else.
+  room.shop.active = emptyEffects();
   room.phase = "reveal";
   room.revealedAnswer = q ? q.answers[0] : null;
   room.lastResult = result;
@@ -156,11 +284,12 @@ function goToSteal(room) {
     return;
   }
   room.phase = "stealing";
-  room.deadline = Date.now() + ANSWER_MS;
+  const window = ANSWER_MS + (room.shop.active.extraTime[stealTeam] ? EXTRA_MS : 0);
+  room.deadline = Date.now() + window;
   broadcast(room);
   room.timer = setTimeout(() => {
     reveal(room, { correct: false, reason: "steal-timeout" });
-  }, ANSWER_MS);
+  }, window);
 }
 
 function applyCorrect(room, team, isSteal) {
@@ -177,18 +306,26 @@ function applyCorrect(room, team, isSteal) {
 
 function handleBuzz(room, playerId) {
   if (room.phase !== "live") return; // ignore out-of-phase / late buzzes
+  const act = room.shop.active;
+  if (act.sackedPlayerId === playerId) return; // blacked out this round
+  const team = teamOf(room, playerId);
+  if (act.freezeTeam === team && act.freezeUntil && Date.now() < act.freezeUntil) {
+    return; // still frozen
+  }
   clearTimer(room);
   room.buzzedBy = playerId;
   room.phase = "answering";
-  room.deadline = Date.now() + ANSWER_MS;
+  const window = ANSWER_MS + (act.extraTime[team] ? EXTRA_MS : 0);
+  room.deadline = Date.now() + window;
   broadcast(room);
-  room.timer = setTimeout(() => goToSteal(room), ANSWER_MS);
+  room.timer = setTimeout(() => goToSteal(room), window);
 }
 
 function handleAnswer(room, playerId, text) {
   const q = currentQuestion(room);
   if (!q) return;
   if (!String(text || "").trim()) return; // empty is not a guess
+  if (room.shop.active.sackedPlayerId === playerId) return; // blacked out this round
   if (room.phase === "answering") {
     if (playerId !== room.buzzedBy) return; // only the buzzing player may answer
     if (isCorrect(text, q.answers)) applyCorrect(room, teamOf(room, playerId), false);
@@ -231,7 +368,8 @@ function handleStart(room, ws) {
   room.match = buildMatch();
   room.roundIndex = 0;
   room.scores = { A: 0, B: 0 };
-  room.money = { A: 0, B: 0 };
+  room.money = { A: START_MONEY, B: START_MONEY };
+  room.shop = emptyShop();
   startQuestion(room);
 }
 
@@ -240,12 +378,43 @@ function handleRematch(room) {
   room.phase = "lobby";
   room.roundIndex = 0;
   room.scores = { A: 0, B: 0 };
-  room.money = { A: 0, B: 0 };
+  room.money = { A: START_MONEY, B: START_MONEY };
+  room.shop = emptyShop();
   room.buzzedBy = null;
   room.stealTeam = null;
   room.deadline = null;
   room.lastResult = null;
   room.revealedAnswer = null;
+  broadcast(room);
+}
+
+/**
+ * Buy from the shop. Any teammate may spend the shared team pot; the server is
+ * the only thing that decides whether it goes through, so two simultaneous
+ * clicks cannot both succeed.
+ */
+function handleBuy(room, playerId, itemId, targetPlayerId) {
+  if (room.phase !== "reveal") return; // shop only opens between questions
+  if (room.roundIndex + 1 >= room.match.length) return; // nothing left to affect
+  const team = teamOf(room, playerId);
+  if (team !== "A" && team !== "B") return;
+  if (room.shop.bought[team]) return; // one purchase per team per round
+  const item = byId.get(itemId);
+  if (!item) return;
+
+  const price = priceFor(itemId, room.scores, team);
+  if (price == null || room.money[team] < price) return;
+
+  let target = null;
+  if (item.needsTarget) {
+    const t = room.players.get(targetPlayerId);
+    if (!t || t.team === team || !t.connected) return; // must be a live opponent
+    target = t.id;
+  }
+
+  room.money[team] -= price;
+  room.shop.bought[team] = true;
+  room.shop.pending[team].push({ id: item.id, targetPlayerId: target, price });
   broadcast(room);
 }
 
@@ -323,6 +492,10 @@ function createHub() {
           break;
         case "rematch":
           if (isHost) handleRematch(room);
+          break;
+        case "buy":
+          // Any teammate may spend the shared pot -- no host check.
+          handleBuy(room, ws.playerId, msg.itemId, msg.targetPlayerId);
           break;
         default:
           break;
