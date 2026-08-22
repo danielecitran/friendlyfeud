@@ -71,7 +71,7 @@ export function RefereeStage({
         >
           {q && !showAnswer && (
             <p className="mb-1.5 text-xs text-muted">
-              {q.category} · {q.difficulty * 100} Pkt · ${q.difficulty * 50}
+              {q.category} · ${q.difficulty * 40} · Klaue ${q.difficulty * 20}
             </p>
           )}
           {showAnswer && (

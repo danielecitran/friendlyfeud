@@ -30,6 +30,11 @@ export function Room({
 
   const { state, playerId, connected, error, send } = useGameSocket(code, name, team);
 
+  const bothTeamsReady =
+    !!state &&
+    state.players.some((p) => p.team === "A") &&
+    state.players.some((p) => p.team === "B");
+
   useEffect(() => {
     let cancelled = false;
     fetch(`/api/rooms?code=${encodeURIComponent(code)}`)
@@ -57,8 +62,9 @@ export function Room({
   const freezeLeft = useCountdown(state?.frozenLocal ?? null);
 
   const live = state?.phase === "live";
+  const lobbyBuzz = state?.phase === "lobby" && bothTeamsReady;
   useEffect(() => {
-    if (!live) return;
+    if (!live && !lobbyBuzz) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code === "Space" && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
@@ -67,7 +73,7 @@ export function Room({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [live, send]);
+  }, [live, lobbyBuzz, send]);
 
   if (!name) {
     return (
@@ -116,15 +122,16 @@ export function Room({
   const amHost = playerId === state.hostId;
   const autoHost = state.autoHost;
   const canRun = autoHost || amHost;
+  const canModerate = amHost && !autoHost;
   const amBuzzer = state.buzzedBy?.id === playerId;
   const canSteal = state.phase === "stealing" && myTeam === state.stealTeam;
   const myTurn = (state.phase === "answering" && amBuzzer) || canSteal;
   const teamA = state.players.filter((p) => p.team === "A");
   const teamB = state.players.filter((p) => p.team === "B");
-  const bothTeamsReady = teamA.length > 0 && teamB.length > 0;
   const frozenA = state.frozen?.team === "A" && freezeLeft != null && freezeLeft > 0;
   const frozenB = state.frozen?.team === "B" && freezeLeft != null && freezeLeft > 0;
   const livePhase = state.phase === "live";
+  const lobbyBuzzReady = state.phase === "lobby" && bothTeamsReady;
 
   let mood: GooseMood = "idle";
   if (state.phase === "reveal") mood = state.lastResult?.correct ? "happy" : "sad";
@@ -140,7 +147,7 @@ export function Room({
       <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-ink p-6 text-center text-cream">
         <p className="text-2xl font-bold">Sack über dem Kopf</p>
         <p className="max-w-sm text-sm text-cream/70">
-          Du siehst diese Runde nichts. Ab der nächsten Frage bist du wieder dabei.
+          Du siehst diese Runde nichts. Spätestens nach 6 Sekunden geht es automatisch weiter.
         </p>
         <a
           href="/"
@@ -172,9 +179,8 @@ export function Room({
               team="A"
               players={teamA}
               meId={playerId}
-              scores={state.scores.A}
               money={state.money.A}
-              armed={livePhase && myTeam === "A"}
+              armed={(livePhase || lobbyBuzzReady) && myTeam === "A"}
               lit={state.buzzedBy?.team === "A"}
               frozen={frozenA}
               onBuzz={() => send({ type: "buzz" })}
@@ -188,9 +194,8 @@ export function Room({
               team="B"
               players={teamB}
               meId={playerId}
-              scores={state.scores.B}
               money={state.money.B}
-              armed={livePhase && myTeam === "B"}
+              armed={(livePhase || lobbyBuzzReady) && myTeam === "B"}
               lit={state.buzzedBy?.team === "B"}
               frozen={frozenB}
               onBuzz={() => send({ type: "buzz" })}
@@ -205,6 +210,7 @@ export function Room({
           code={code}
           myTeam={myTeam}
           canRun={canRun}
+          canModerate={canModerate}
           autoHost={autoHost}
           amHost={amHost}
           myTurn={myTurn}

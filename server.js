@@ -68,4 +68,7 @@ app.prepare().then(() => {
   server.listen(port, hostname, () => {
     console.log(`> Friendly Feud ready on http://${hostname}:${port} (${dev ? "dev" : "prod"})`);
   });
+}).catch((err) => {
+  console.error("Failed to start Friendly Feud:", err);
+  process.exit(1);
 });

@@ -22,27 +22,27 @@ export function statusLine(
     return `${state.buzzedBy.name} antwortet für Team ${teamLabel(state.buzzedBy.team)}.`;
   }
   if (state.phase === "stealing" && state.stealTeam) {
-    return `Team ${teamLabel(state.stealTeam)} kann klauen — halbe Punkte.`;
-  }
-  if (state.phase === "voting" && state.guess) {
-    return `„${state.guess.text}“ — zählt das?`;
+    return `Team ${teamLabel(state.stealTeam)} kann klauen — halbes Geld.`;
   }
   if (state.phase === "reveal") {
     if (state.lastResult?.correct && state.lastResult.awardedTeam) {
-      return `Richtig! Team ${teamLabel(state.lastResult.awardedTeam)} bekommt ${state.lastResult.points} Punkte${
+      return `Richtig! Team ${teamLabel(state.lastResult.awardedTeam)} bekommt $${state.lastResult.money ?? 0}${
         state.lastResult.steal ? " (Klaue)" : ""
       }.`;
     }
     return "Keiner hatte die richtige Antwort.";
   }
   if (state.phase === "lobby") {
-    if (ctx?.autoHost) return "Das Spiel startet automatisch, sobald beide Teams bereit sind.";
+    if (ctx?.autoHost) return "Beide Teams bereit — buzzern, um zu starten.";
     if (ctx?.amHost) return "Starte das Spiel, wenn alle da sind.";
     return "Warte auf den Host — er startet das Spiel.";
   }
   if (state.phase === "gameover") {
-    if (state.winner === "TIE") return "Unentschieden!";
-    if (state.winner) return `Team ${teamLabel(state.winner)} hat gewonnen!`;
+    if (state.winner === "TIE") return "Unentschieden — gleich viel Geld!";
+    if (state.winner) {
+      const pot = state.money[state.winner];
+      return `Team ${teamLabel(state.winner)} gewinnt mit $${pot}!`;
+    }
   }
   return "";
 }

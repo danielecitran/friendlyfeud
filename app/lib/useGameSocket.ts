@@ -10,7 +10,6 @@ type Outgoing =
   | { type: "start" }
   | { type: "next" }
   | { type: "skip" }
-  | { type: "vote"; correct: boolean }
   | { type: "rematch" }
   | { type: "buy"; itemId: string; targetPlayerId?: string };
 
