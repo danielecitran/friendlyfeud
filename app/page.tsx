@@ -3,6 +3,13 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ShareLink } from "./ShareLink";
+import {
+  btnPrimary,
+  btnPrimaryCompact,
+  btnSecondary,
+  btnToggle,
+  inputField,
+} from "./lib/uiClasses";
 
 function randomCode() {
   return Array.from({ length: 4 }, () =>
@@ -126,7 +133,7 @@ export default function Home() {
             setJoinError(null);
           }}
           placeholder="Rene Uo"
-          className="w-full rounded-xl border border-stroke px-4 py-3 shadow-sm outline-none placeholder:text-muted/50"
+          className={inputField}
         />
       </label>
 
@@ -138,9 +145,7 @@ export default function Home() {
               key={t}
               type="button"
               onClick={() => setTeam(t)}
-              className={`flex-1 rounded-xl py-2.5 text-sm font-semibold transition-colors ${
-                team === t ? "bg-ink text-cream" : "border border-stroke shadow-sm"
-              }`}
+              className={btnToggle(team === t)}
             >
               Team {t === "A" ? "1" : "2"}
             </button>
@@ -155,7 +160,7 @@ export default function Home() {
             type="button"
             onClick={() => enterRoom(created)}
             disabled={!name.trim()}
-            className="rounded-xl bg-ink py-3.5 text-sm font-semibold text-cream disabled:opacity-35"
+            className={`w-full ${btnPrimary}`}
           >
             Raum betreten
           </button>
@@ -173,13 +178,13 @@ export default function Home() {
                 }}
                 placeholder="Raumcode"
                 maxLength={6}
-                className="w-full rounded-xl border border-stroke px-4 py-3 uppercase shadow-sm outline-none placeholder:normal-case placeholder:text-muted/50"
+                className={`${inputField} uppercase placeholder:normal-case`}
               />
               <button
                 type="button"
                 onClick={() => join(code)}
                 disabled={!name.trim() || !code.trim() || joining}
-                className="shrink-0 rounded-xl bg-ink px-5 text-sm font-semibold text-cream disabled:opacity-35"
+                className={btnPrimaryCompact}
               >
                 {joining ? "…" : "Beitreten"}
               </button>
@@ -197,7 +202,7 @@ export default function Home() {
             type="button"
             onClick={create}
             disabled={!name.trim() || creating}
-            className="rounded-xl border border-stroke py-3.5 text-sm font-semibold shadow-sm disabled:opacity-35"
+            className={`w-full ${btnSecondary}`}
           >
             {creating ? "Erstelle Raum…" : "Neuen Raum erstellen"}
           </button>

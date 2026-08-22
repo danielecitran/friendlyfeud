@@ -68,9 +68,9 @@ export function TeamBuzzer({
             : { duration: 0.15 }
         }
         aria-label={`Buzzer Team ${teamLabel(team)}`}
-        className={`relative flex h-[7.5rem] w-[7.5rem] items-center justify-center rounded-full disabled:cursor-default ${
-          frozen ? "opacity-40" : ""
-        }`}
+        className={`relative flex h-[7.5rem] w-[7.5rem] items-center justify-center rounded-full transition-shadow ${
+          clickable ? "cursor-pointer hover:brightness-110" : "cursor-not-allowed"
+        } ${frozen ? "opacity-40" : ""}`}
       >
         <span
           className={`absolute inset-0 rounded-full ${

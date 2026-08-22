@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { btnPrimary } from "./lib/uiClasses";
 
 export function ShareLink({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
@@ -21,12 +22,8 @@ export function ShareLink({ code }: { code: string }) {
     <div className="rounded-2xl border border-stroke bg-white p-4 shadow-sm">
       <p className="mb-2 text-sm font-medium text-ink">Freunde einladen</p>
       <p className="mb-3 break-all text-sm text-muted">{url || `/room/${code}`}</p>
-      <button
-        type="button"
-        onClick={copy}
-        className="w-full rounded-xl bg-ink py-2.5 text-sm font-semibold text-cream transition-opacity hover:opacity-90"
-      >
-        {copied ? "Link kopiert" : "Link kopieren"}
+      <button type="button" onClick={copy} className={`w-full py-2.5 ${btnPrimary}`}>
+        {copied ? "Link kopiert ✓" : "Link kopieren"}
       </button>
     </div>
   );

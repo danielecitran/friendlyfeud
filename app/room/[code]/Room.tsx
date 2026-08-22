@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGameSocket } from "../../lib/useGameSocket";
 import { statusLine, teamLabel } from "../../lib/gameUi";
+import { playBuzzSound } from "../../lib/playBuzzSound";
+import { btnAccent, inputField, linkPillDark } from "../../lib/uiClasses";
 import { useCountdown } from "../../lib/useCountdown";
 import type { GooseMood } from "./Goose";
 import type { Team } from "../../lib/types";
@@ -57,6 +59,27 @@ export function Room({
   const freezeLeft = useCountdown(state?.frozenLocal ?? null);
 
   const live = state?.phase === "live";
+  const lastBuzzRef = useRef<string | null>(null);
+  const buzzSoundReadyRef = useRef(false);
+
+  useEffect(() => {
+    if (!state) return;
+    const buzzId = state.buzzedBy?.id ?? null;
+    if (!buzzSoundReadyRef.current) {
+      buzzSoundReadyRef.current = true;
+      lastBuzzRef.current = buzzId;
+      return;
+    }
+    if (!buzzId) {
+      lastBuzzRef.current = null;
+      return;
+    }
+    if (buzzId !== lastBuzzRef.current) {
+      playBuzzSound();
+      lastBuzzRef.current = buzzId;
+    }
+  }, [state?.buzzedBy?.id, state]);
+
   useEffect(() => {
     if (!live) return;
     const onKey = (e: KeyboardEvent) => {
@@ -78,7 +101,7 @@ export function Room({
           value={joinName}
           onChange={(e) => setJoinName(e.target.value)}
           placeholder="Dein Name"
-          className="rounded-xl border border-stroke bg-white px-3 py-2 text-ink outline-none"
+          className={inputField}
         />
         <div className="flex gap-4 text-sm">
           {(["A", "B"] as Team[]).map((t) => (
@@ -95,9 +118,7 @@ export function Room({
         </div>
         <a
           href={`/room/${code}?name=${encodeURIComponent(joinName)}&team=${joinTeam}`}
-          className={`rounded-xl bg-gold py-3 text-center font-bold text-ink ${
-            joinName.trim() ? "" : "pointer-events-none opacity-35"
-          }`}
+          className={`${btnAccent} ${joinName.trim() ? "" : "pointer-events-none opacity-35"}`}
         >
           Mitspielen
         </a>
@@ -144,7 +165,7 @@ export function Room({
         </p>
         <a
           href="/"
-          className="mt-2 rounded-xl bg-cream/15 px-4 py-2.5 text-sm font-medium text-cream hover:bg-cream/25"
+          className={`mt-2 ${linkPillDark}`}
         >
           Spiel verlassen
         </a>

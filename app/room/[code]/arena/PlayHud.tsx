@@ -4,6 +4,15 @@ import { useState } from "react";
 import { ShareLink } from "../../../ShareLink";
 import type { GameSocket } from "../../../lib/useGameSocket";
 import { noticeText } from "../../../lib/gameUi";
+import {
+  btnChip,
+  btnGhost,
+  btnPrimary,
+  btnPrimaryCompact,
+  btnShop,
+  btnVote,
+  inputField,
+} from "../../../lib/uiClasses";
 import { useCountdown } from "../../../lib/useCountdown";
 import type { GameState, ShopView, Team } from "../../../lib/types";
 
@@ -55,7 +64,7 @@ function ShopPanel({
                       else onBuy(item.id);
                     }}
                     disabled={!affordable || (item.needsTarget && shop.targets.length === 0)}
-                    className="shrink-0 rounded-lg bg-ink px-3 py-1.5 text-xs font-semibold text-cream disabled:opacity-35"
+                    className={btnShop}
                   >
                     ${item.price}
                   </button>
@@ -70,7 +79,7 @@ function ShopPanel({
                           onBuy(item.id, t.id);
                           setPicking(null);
                         }}
-                        className="rounded-lg bg-cream px-2.5 py-1 text-xs font-medium text-ink"
+                        className={btnChip}
                       >
                         {t.name}
                       </button>
@@ -150,8 +159,8 @@ export function PlayHud({
             <button
               type="button"
               onClick={() => onSend({ type: "start" })}
+              className={`w-full ${btnPrimary}`}
               disabled={!bothTeamsReady}
-              className="rounded-xl bg-ink py-3.5 text-sm font-semibold text-cream disabled:opacity-35"
             >
               {bothTeamsReady ? "Spiel starten" : "Warte auf Spieler"}
             </button>
@@ -172,22 +181,14 @@ export function PlayHud({
             <button
               type="button"
               onClick={() => onSend({ type: "vote", correct: true })}
-              className={`rounded-xl py-3.5 text-sm font-semibold ${
-                state.vote?.mine === true
-                  ? "bg-ink text-cream"
-                  : "bg-cream/90 text-ink shadow-sm"
-              }`}
+              className={btnVote(state.vote?.mine === true)}
             >
               Zählt
             </button>
             <button
               type="button"
               onClick={() => onSend({ type: "vote", correct: false })}
-              className={`rounded-xl py-3.5 text-sm font-semibold ${
-                state.vote?.mine === false
-                  ? "bg-ink text-cream"
-                  : "bg-cream/90 text-ink shadow-sm"
-              }`}
+              className={btnVote(state.vote?.mine === false)}
             >
               Falsch
             </button>
@@ -208,11 +209,11 @@ export function PlayHud({
             value={answer}
             onChange={(e) => setAnswer(e.target.value)}
             placeholder={canSteal ? "Eure Klaue-Antwort" : "Eure Antwort"}
-            className="w-full rounded-xl bg-cream/95 px-4 py-3.5 text-ink outline-none shadow-sm placeholder:text-muted/60"
+            className={`min-w-0 flex-1 ${inputField}`}
           />
           <button
             type="submit"
-            className="rounded-xl bg-ink px-5 text-sm font-semibold text-cream"
+            className={btnPrimaryCompact}
           >
             Senden
           </button>
@@ -224,7 +225,7 @@ export function PlayHud({
           <button
             type="button"
             onClick={() => onSend({ type: "rematch" })}
-            className="rounded-xl bg-ink py-3.5 text-sm font-semibold text-cream"
+            className={`w-full ${btnPrimary}`}
           >
             Nochmal spielen
           </button>
@@ -246,7 +247,7 @@ export function PlayHud({
             <button
               type="button"
               onClick={() => onSend({ type: "skip" })}
-              className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline"
+              className={btnGhost}
             >
               Frage überspringen
             </button>
@@ -255,7 +256,7 @@ export function PlayHud({
             <button
               type="button"
               onClick={() => onSend({ type: "next" })}
-              className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-cream"
+              className={btnPrimaryCompact}
             >
               {state.round.index + 1 < state.round.total ? "Weiter" : "Zum Endstand"}
             </button>
