@@ -1,8 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { Goose } from "./room/[code]/Goose";
 import { ShareLink } from "./ShareLink";
 
 function randomCode() {
@@ -11,101 +10,202 @@ function randomCode() {
   ).join("");
 }
 
+function OrDivider() {
+  return (
+    <div className="flex items-center gap-4">
+      <div className="h-px flex-1 bg-stroke" />
+      <span className="text-xs font-medium uppercase tracking-widest text-muted/70">Oder</span>
+      <div className="h-px flex-1 bg-stroke" />
+    </div>
+  );
+}
+
 export default function Home() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [team, setTeam] = useState<"A" | "B">("A");
-  const [wantHost, setWantHost] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
 
-  const go = (roomCode: string, asHost = false) => {
+  useEffect(() => {
+    const msg = sessionStorage.getItem("ff:joinError");
+    if (msg) {
+      setJoinError(msg);
+      sessionStorage.removeItem("ff:joinError");
+    }
+  }, []);
+
+  const enterRoom = (roomCode: string) => {
     const c = roomCode.toUpperCase().trim();
-    if (!c || !name.trim()) return;
     const params = new URLSearchParams({ name: name.trim(), team });
-    if (asHost) params.set("host", "1");
     router.push(`/room/${c}?${params.toString()}`);
   };
 
-  const create = () => {
-    if (!name.trim()) return;
-    setCreated(randomCode());
+  const join = async (roomCode: string) => {
+    const c = roomCode.toUpperCase().trim();
+    if (!c || !name.trim() || joining) return;
+
+    setJoinError(null);
+    setJoining(true);
+    try {
+      const res = await fetch(`/api/rooms?code=${encodeURIComponent(c)}`);
+      const data = (await res.json()) as { exists?: boolean };
+      if (!data.exists) {
+        setJoinError("Dieser Raum existiert nicht.");
+        return;
+      }
+      enterRoom(c);
+    } catch {
+      setJoinError("Verbindung zum Server fehlgeschlagen.");
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const create = async () => {
+    if (!name.trim() || creating) return;
+    setCreating(true);
+    setCreateError(null);
+    setJoinError(null);
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const nextCode = randomCode();
+      try {
+        const res = await fetch("/api/rooms", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: nextCode }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          code?: string;
+          hostToken?: string;
+          message?: string;
+        };
+        if (data.ok && data.code && data.hostToken) {
+          sessionStorage.setItem(`ff:host:${data.code}`, data.hostToken);
+          setCreated(data.code);
+          setCreating(false);
+          return;
+        }
+        if (res.status !== 409) {
+          setCreateError(data.message || "Raum konnte nicht erstellt werden.");
+          setCreating(false);
+          return;
+        }
+      } catch {
+        setCreateError("Verbindung zum Server fehlgeschlagen.");
+        setCreating(false);
+        return;
+      }
+    }
+
+    setCreateError("Raum konnte nicht erstellt werden.");
+    setCreating(false);
   };
 
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 p-6">
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 p-6">
       <div className="text-center">
-        <Goose mood="idle" size={80} />
-        <h1 className="mt-2 text-2xl font-bold">Friendly Feud</h1>
-        <p className="mt-1 text-sm">
-          Zwei Teams. Wer zuerst buzzert, darf antworten. Falsch = das andere Team darf stehlen.
+        <h1 className="text-3xl font-bold tracking-tight">Friendly Feud</h1>
+        <p className="mt-2 text-sm text-muted">
+          Wer zuerst buzzert, darf antworten. Liegt ihr daneben, klaut der Gegner.
         </p>
       </div>
 
       <label className="block">
-        <span className="mb-1 block text-sm">Name</span>
+        <span className="mb-1.5 block text-sm font-medium">Dein Name</span>
         <input
           value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Dein Name"
-          className="w-full border border-neutral-400 bg-white px-2 py-1"
+          onChange={(e) => {
+            setName(e.target.value);
+            setJoinError(null);
+          }}
+          placeholder="Rene Uo"
+          className="w-full rounded-xl border border-stroke px-4 py-3 shadow-sm outline-none placeholder:text-muted/50"
         />
       </label>
 
       <fieldset>
-        <legend className="mb-1 text-sm">Team</legend>
-        <label className="mr-4">
-          <input type="radio" name="team" checked={team === "A"} onChange={() => setTeam("A")} /> Team
-          1
-        </label>
-        <label>
-          <input type="radio" name="team" checked={team === "B"} onChange={() => setTeam("B")} /> Team
-          2
-        </label>
+        <legend className="mb-2 text-sm font-medium">Dein Team auswählen</legend>
+        <div className="flex gap-2">
+          {(["A", "B"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTeam(t)}
+              className={`flex-1 rounded-xl py-2.5 text-sm font-semibold transition-colors ${
+                team === t ? "bg-ink text-cream" : "border border-stroke shadow-sm"
+              }`}
+            >
+              Team {t === "A" ? "1" : "2"}
+            </button>
+          ))}
+        </div>
       </fieldset>
 
       {created ? (
         <>
-          <label className="block text-sm">
-            <input type="checkbox" checked={wantHost} onChange={(e) => setWantHost(e.target.checked)} />{" "}
-            Ich will Host sein (sonst startet das Spiel automatisch)
-          </label>
           <ShareLink code={created} />
-          <p className="text-sm">Raum {created}. Link teilen, dann selbst eintreten.</p>
           <button
-            onClick={() => go(created, wantHost)}
+            type="button"
+            onClick={() => enterRoom(created)}
             disabled={!name.trim()}
-            className="border border-neutral-700 bg-neutral-200 py-2 font-bold disabled:opacity-40"
+            className="rounded-xl bg-ink py-3.5 text-sm font-semibold text-cream disabled:opacity-35"
           >
             Raum betreten
           </button>
         </>
       ) : (
         <>
-          <div className="flex gap-2">
-            <input
-              value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="RAUMCODE"
-              maxLength={6}
-              className="w-full border border-neutral-400 bg-white px-2 py-1 uppercase"
-            />
-            <button
-              onClick={() => go(code)}
-              disabled={!name.trim() || !code.trim()}
-              className="border border-neutral-700 bg-neutral-200 px-3 py-1 disabled:opacity-40"
-            >
-              Beitreten
-            </button>
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium">Raumcode eingeben</span>
+            <div className="flex gap-2">
+              <input
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value.toUpperCase());
+                  setJoinError(null);
+                }}
+                placeholder="Raumcode"
+                maxLength={6}
+                className="w-full rounded-xl border border-stroke px-4 py-3 uppercase shadow-sm outline-none placeholder:normal-case placeholder:text-muted/50"
+              />
+              <button
+                type="button"
+                onClick={() => join(code)}
+                disabled={!name.trim() || !code.trim() || joining}
+                className="shrink-0 rounded-xl bg-ink px-5 text-sm font-semibold text-cream disabled:opacity-35"
+              >
+                {joining ? "…" : "Beitreten"}
+              </button>
+            </div>
+            {joinError && (
+              <p className="rounded-xl border border-stroke bg-white px-3 py-2 text-sm font-medium">
+                {joinError}
+              </p>
+            )}
           </div>
 
+          <OrDivider />
+
           <button
+            type="button"
             onClick={create}
-            disabled={!name.trim()}
-            className="border border-neutral-700 bg-neutral-200 py-1 disabled:opacity-40"
+            disabled={!name.trim() || creating}
+            className="rounded-xl border border-stroke py-3.5 text-sm font-semibold shadow-sm disabled:opacity-35"
           >
-            Neuen Raum erstellen
+            {creating ? "Erstelle Raum…" : "Neuen Raum erstellen"}
           </button>
+          {createError && (
+            <p className="rounded-xl border border-stroke bg-white px-3 py-2 text-center text-sm font-medium">
+              {createError}
+            </p>
+          )}
         </>
       )}
     </main>

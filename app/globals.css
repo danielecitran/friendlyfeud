@@ -1,24 +1,65 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f4f4f4;
-  --foreground: #111111;
+  --floor: #60c6c2;
+  --floor-2: #52bab6;
+  --wood: #1a5552;
+  --wood-dark: #123532;
+  --cream: #ffffff;
+  --ink: #0f2a28;
+  --gold: #b45309;
+  --muted: #1f4f4c;
+  --glass: rgba(255, 255, 255, 0.48);
+  --stroke: rgba(15, 42, 40, 0.2);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --color-floor: var(--floor);
+  --color-floor-2: var(--floor-2);
+  --color-wood: var(--wood);
+  --color-wood-dark: var(--wood-dark);
+  --color-cream: var(--cream);
+  --color-ink: var(--ink);
+  --color-gold: var(--gold);
+  --color-muted: var(--muted);
+  --color-glass: var(--glass);
+  --color-stroke: var(--stroke);
+  --font-sans: "Segoe UI", system-ui, Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* Feste App-Farben — nicht von Tailwind oder Dark Mode überschreiben lassen. */
+html {
+  color-scheme: light;
+  background: #60c6c2 !important;
+  color: #0f2a28 !important;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: #60c6c2 !important;
+  color: #0f2a28 !important;
   font-family: var(--font-sans);
+  min-height: 100dvh;
+  margin: 0;
 }
 
 input,
+textarea,
+select {
+  background-color: #ffffff !important;
+  color: #0f2a28 !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: rgba(31, 79, 76, 0.5);
+}
+
 button,
 a {
   font: inherit;
+}
+
+::selection {
+  background: var(--gold);
+  color: var(--cream);
 }

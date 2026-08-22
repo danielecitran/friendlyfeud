@@ -15,10 +15,42 @@ const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 
 app.prepare().then(() => {
-  const server = createServer((req, res) => handle(req, res, parse(req.url, true)));
+  const hub = createHub();
+  const server = createServer((req, res) => {
+    const { pathname, query } = parse(req.url, true);
+
+    if (pathname === "/api/rooms" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        try {
+          const payload = JSON.parse(body || "{}");
+          const result = hub.createRoom(payload.code);
+          res.setHeader("Content-Type", "application/json");
+          res.statusCode = result.ok ? 201 : 409;
+          res.end(JSON.stringify(result));
+        } catch {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, message: "Ungültige Anfrage." }));
+        }
+      });
+      return;
+    }
+
+    if (pathname === "/api/rooms" && req.method === "GET") {
+      const code = typeof query.code === "string" ? query.code : "";
+      res.setHeader("Content-Type", "application/json");
+      res.statusCode = 200;
+      res.end(JSON.stringify({ exists: hub.roomExists(code) }));
+      return;
+    }
+
+    handle(req, res, parse(req.url, true));
+  });
 
   const wss = new WebSocketServer({ noServer: true });
-  const hub = createHub();
   wss.on("connection", (ws) => hub.handleConnection(ws));
 
   // We own the upgrade event: /ws -> game socket, everything else -> Next (HMR).

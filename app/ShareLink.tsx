@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 
-/** Join link without name/team — recipients pick those themselves. */
 export function ShareLink({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -12,21 +11,22 @@ export function ShareLink({ code }: { code: string }) {
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
     }
   };
 
   return (
-    <div className="border border-neutral-400 bg-white p-3">
-      <p className="mb-1 text-sm font-bold">Link zum Mitspielen</p>
-      <p className="mb-2 break-all text-sm">{url || `/room/${code}`}</p>
+    <div className="rounded-2xl border border-stroke bg-white p-4 shadow-sm">
+      <p className="mb-2 text-sm font-medium text-ink">Freunde einladen</p>
+      <p className="mb-3 break-all text-sm text-muted">{url || `/room/${code}`}</p>
       <button
         type="button"
         onClick={copy}
-        className="border border-neutral-700 bg-neutral-200 px-3 py-1 text-sm"
+        className="w-full rounded-xl bg-ink py-2.5 text-sm font-semibold text-cream transition-opacity hover:opacity-90"
       >
-        {copied ? "Kopiert" : "Link kopieren"}
+        {copied ? "Link kopiert" : "Link kopieren"}
       </button>
     </div>
   );

@@ -42,3 +42,8 @@ next-env.d.ts
 
 # editor
 .idea/
+
+# huge lossless referee source — app uses referee.webm / referee-hevc.mp4
+public/game/output1.mov
+public/game/*.mov
+

@@ -1,15 +1,20 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Friendly Feud",
-  description: "Team-Buzzer-Trivia: schneller buzzern, klauen, Sterne kassieren.",
+  description: "Zwei Tische, ein Schiedsrichter. Schneller buzzern, klauen, gewinnen.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#60c6c2",
+  colorScheme: "light",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="de" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-dvh">{children}</body>
     </html>
   );
 }

@@ -18,6 +18,7 @@ const START_MONEY = 100;
 const LOBBY_START_MS = 5000; // auto-host: wait so the other team can still join
 const REVEAL_AUTO_MS = 20000; // auto-host: shop window between questions
 const GAMEOVER_REVEAL_MS = 5000; // last question has no shop
+const MAX_TEAM_PLAYERS = 3;
 
 /** Effects in force for the current question. Rebuilt every question. */
 function emptyEffects() {
@@ -48,33 +49,51 @@ function buildMatch() {
   return [...QUESTIONS].sort((a, b) => a.difficulty - b.difficulty);
 }
 
-function getOrCreateRoom(code) {
-  let room = rooms.get(code);
-  if (!room) {
-    room = {
-      code,
-      players: new Map(), // id -> { id, name, team, ws, connected }
-      hostId: null,
-      phase: "lobby",
-      match: [],
-      roundIndex: 0,
-      scores: { A: 0, B: 0 },
-      money: { A: 0, B: 0 },
-      buzzedBy: null,
-      stealTeam: null,
-      deadline: null,
-      lastResult: null,
-      revealedAnswer: null,
-      timer: null,
-      shop: emptyShop(),
-      votes: new Map(), // playerId -> boolean (true = zählt)
-      pendingGuess: null,
-      pendingBy: null,
-      pendingKind: null, // "buzz" | "steal"
-    };
-    rooms.set(code, room);
+function newRoomState(code, hostToken) {
+  return {
+    code,
+    hostToken,
+    hostTokenUsed: false,
+    players: new Map(), // id -> { id, name, team, ws, connected }
+    hostId: null,
+    phase: "lobby",
+    match: [],
+    roundIndex: 0,
+    scores: { A: 0, B: 0 },
+    money: { A: 0, B: 0 },
+    buzzedBy: null,
+    stealTeam: null,
+    deadline: null,
+    lastResult: null,
+    revealedAnswer: null,
+    timer: null,
+    shop: emptyShop(),
+    votes: new Map(), // playerId -> boolean (true = zählt)
+    pendingGuess: null,
+    pendingBy: null,
+    pendingKind: null, // "buzz" | "steal"
+  };
+}
+
+function createRoom(code) {
+  const normalized = String(code || "").toUpperCase().trim();
+  if (!normalized || normalized.length < 4 || normalized.length > 6) {
+    return { ok: false, message: "Ungültiger Raumcode." };
   }
-  return room;
+  if (rooms.has(normalized)) {
+    return { ok: false, message: "Raum existiert bereits." };
+  }
+  const hostToken = randomUUID();
+  rooms.set(normalized, newRoomState(normalized, hostToken));
+  return { ok: true, code: normalized, hostToken };
+}
+
+function getRoom(code) {
+  return rooms.get(String(code || "").toUpperCase().trim()) || null;
+}
+
+function roomExists(code) {
+  return rooms.has(String(code || "").toUpperCase().trim());
 }
 
 function currentQuestion(room) {
@@ -91,14 +110,15 @@ function connectedOnTeam(room, team) {
 }
 
 function isAutoHost(room) {
-  return ![...room.players.values()].some((p) => p.connected && p.wantHost);
+  if (!room.hostId) return true;
+  const host = room.players.get(room.hostId);
+  return !host?.connected;
 }
 
 function assignHost(room) {
-  const volunteer = [...room.players.values()].find((p) => p.connected && p.wantHost);
-  if (volunteer) {
-    room.hostId = volunteer.id;
-    return;
+  if (room.hostId) {
+    const host = room.players.get(room.hostId);
+    if (host?.connected) return;
   }
   const any = [...room.players.values()].find((p) => p.connected);
   room.hostId = any ? any.id : null;
@@ -554,31 +574,48 @@ function createHub() {
       if (msg.type === "join") {
         const code = String(msg.code || "").toUpperCase().trim();
         if (!code) return send(ws, { type: "error", message: "Kein Raumcode." });
-        const room = getOrCreateRoom(code);
+        const room = getRoom(code);
+        if (!room) {
+          send(ws, { type: "error", message: "Dieser Raum existiert nicht." });
+          ws.close();
+          return;
+        }
 
         let playerId = msg.playerId;
-        const alreadyOccupied = [...room.players.values()].some(
-          (p) => p.connected && p.id !== playerId,
-        );
-        const mayHost = !alreadyOccupied && !!msg.wantHost;
+        let claimHost = false;
+        if (
+          msg.hostToken &&
+          room.hostToken === msg.hostToken &&
+          !room.hostTokenUsed
+        ) {
+          claimHost = true;
+          room.hostTokenUsed = true;
+        }
         if (playerId && room.players.has(playerId)) {
           // reconnect
           const p = room.players.get(playerId);
           p.ws = ws;
           p.connected = true;
           if (msg.name) p.name = String(msg.name).slice(0, 24);
-          // Later joiners cannot become host, even with ?host=1
-          if (!alreadyOccupied && typeof msg.wantHost === "boolean") p.wantHost = msg.wantHost;
         } else {
+          const team = msg.team === "B" ? "B" : "A";
+          const teamCount = [...room.players.values()].filter(
+            (p) => p.team === team && p.connected,
+          ).length;
+          if (teamCount >= MAX_TEAM_PLAYERS) {
+            send(ws, { type: "error", message: "Dieses Team ist voll (max. 3 Spieler)." });
+            ws.close();
+            return;
+          }
           playerId = randomUUID();
           room.players.set(playerId, {
             id: playerId,
             name: String(msg.name || "Spieler").slice(0, 24),
-            team: msg.team === "B" ? "B" : "A",
+            team,
             ws,
             connected: true,
-            wantHost: mayHost,
           });
+          if (claimHost || !room.hostId) room.hostId = playerId;
         }
         assignHost(room);
         ws.roomCode = code;
@@ -646,7 +683,7 @@ function createHub() {
     });
   }
 
-  return { handleConnection };
+  return { handleConnection, createRoom, roomExists };
 }
 
 module.exports = { createHub };

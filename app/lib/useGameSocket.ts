@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameState, Team } from "./types";
 
 type Outgoing =
-  | { type: "join"; code: string; name: string; team: Team; playerId?: string; wantHost?: boolean }
+  | { type: "join"; code: string; name: string; team: Team; playerId?: string; hostToken?: string }
   | { type: "buzz" }
   | { type: "answer"; text: string }
   | { type: "start" }
@@ -18,6 +18,7 @@ export interface GameSocket {
   state: GameState | null;
   playerId: string | null;
   connected: boolean;
+  error: string | null;
   send: (msg: Outgoing) => void;
 }
 
@@ -25,15 +26,11 @@ export interface GameSocket {
  * Connects to /ws, joins the room, and exposes the latest server state snapshot.
  * playerId persists in sessionStorage so a refresh reconnects as the same player.
  */
-export function useGameSocket(
-  code: string,
-  name: string,
-  team: Team,
-  wantHost = false,
-): GameSocket {
+export function useGameSocket(code: string, name: string, team: Team): GameSocket {
   const [state, setState] = useState<GameState | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -47,6 +44,7 @@ export function useGameSocket(
     let own: WebSocket | null = null;
 
     const storageKey = `ff:pid:${code}`;
+    const hostKey = `ff:host:${code}`;
 
     const connect = () => {
       if (disposed) return;
@@ -59,7 +57,8 @@ export function useGameSocket(
         if (disposed) return;
         setConnected(true);
         const savedId = sessionStorage.getItem(storageKey) || undefined;
-        ws.send(JSON.stringify({ type: "join", code, name, team, playerId: savedId, wantHost }));
+        const hostToken = sessionStorage.getItem(hostKey) || undefined;
+        ws.send(JSON.stringify({ type: "join", code, name, team, playerId: savedId, hostToken }));
       };
 
       ws.onmessage = (ev) => {
@@ -68,6 +67,11 @@ export function useGameSocket(
         if (msg.type === "welcome") {
           sessionStorage.setItem(storageKey, msg.playerId);
           setPlayerId(msg.playerId);
+          setError(null);
+        } else if (msg.type === "error") {
+          setError(typeof msg.message === "string" ? msg.message : "Beitritt fehlgeschlagen.");
+          disposed = true;
+          ws.close();
         } else if (msg.type === "state") {
           const next = msg.state as GameState;
           // Rebase the server's absolute deadline onto this device's clock once,
@@ -104,7 +108,7 @@ export function useGameSocket(
         ws.addEventListener("open", () => ws.close());
       }
     };
-  }, [code, name, team, wantHost]);
+  }, [code, name, team]);
 
   const send = useCallback((msg: Outgoing) => {
     const ws = wsRef.current;
@@ -115,5 +119,5 @@ export function useGameSocket(
     }
   }, []);
 
-  return { state, playerId, connected, send };
+  return { state, playerId, connected, error, send };
 }
