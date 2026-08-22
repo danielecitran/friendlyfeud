@@ -15,6 +15,9 @@ const EXTRA_MS = 5000; // "Extra Zeit": added to the buyer's answer window
 // the trailing-team discount would be a discount on an empty wallet -- the shop
 // would be dead for exactly the team it is meant to help.
 const START_MONEY = 100;
+const LOBBY_START_MS = 5000; // auto-host: wait so the other team can still join
+const REVEAL_AUTO_MS = 20000; // auto-host: shop window between questions
+const GAMEOVER_REVEAL_MS = 5000; // last question has no shop
 
 /** Effects in force for the current question. Rebuilt every question. */
 function emptyEffects() {
@@ -63,7 +66,6 @@ function getOrCreateRoom(code) {
       lastResult: null,
       revealedAnswer: null,
       timer: null,
-      timer: null,
       shop: emptyShop(),
       votes: new Map(), // playerId -> boolean (true = zählt)
       pendingGuess: null,
@@ -86,6 +88,44 @@ function teamOf(room, playerId) {
 
 function connectedOnTeam(room, team) {
   return [...room.players.values()].some((p) => p.team === team && p.connected);
+}
+
+function isAutoHost(room) {
+  return ![...room.players.values()].some((p) => p.connected && p.wantHost);
+}
+
+function assignHost(room) {
+  const volunteer = [...room.players.values()].find((p) => p.connected && p.wantHost);
+  if (volunteer) {
+    room.hostId = volunteer.id;
+    return;
+  }
+  const any = [...room.players.values()].find((p) => p.connected);
+  room.hostId = any ? any.id : null;
+}
+
+/** In auto-host mode, start once both teams are present (short countdown). */
+function maybeAutoStart(room) {
+  if (room.phase !== "lobby") return;
+  if (!isAutoHost(room) || !connectedOnTeam(room, "A") || !connectedOnTeam(room, "B")) {
+    if (room.lobbyStartAt) {
+      room.lobbyStartAt = null;
+      room.deadline = null;
+      clearTimer(room);
+      broadcast(room);
+    }
+    return;
+  }
+  if (room.lobbyStartAt) return;
+  room.lobbyStartAt = Date.now() + LOBBY_START_MS;
+  room.deadline = room.lobbyStartAt;
+  broadcast(room);
+  clearTimer(room);
+  room.timer = setTimeout(() => {
+    room.lobbyStartAt = null;
+    if (room.phase !== "lobby") return;
+    handleStart(room, null);
+  }, LOBBY_START_MS);
 }
 
 function clearTimer(room) {
@@ -150,7 +190,8 @@ function buildShopView(room, team) {
 function serialize(room, viewerId) {
   const viewer = room.players.get(viewerId);
   const vTeam = viewer ? viewer.team : null;
-  const act = room.shop.active;
+  if (!room.shop) room.shop = emptyShop();
+  const act = room.shop.active || emptyEffects();
   const inRound = ["prep", "live", "answering", "stealing"].includes(room.phase);
   const sacked = inRound && act.sackedPlayerId === viewerId;
 
@@ -166,13 +207,13 @@ function serialize(room, viewerId) {
   return {
     type: "state",
     state: {
-      sacked,
+      sacked: !!sacked,
       hint: inRound && vTeam && act.hint[vTeam] && q ? hintFor(q) : null,
       frozen:
         act.freezeTeam && act.freezeUntil
           ? { team: act.freezeTeam, until: act.freezeUntil }
           : null,
-      notices: room.shop.notices,
+      notices: room.shop.notices || [],
       shop: buildShopView(room, vTeam),
       code: room.code,
       phase: room.phase,
@@ -183,6 +224,7 @@ function serialize(room, viewerId) {
         connected: p.connected,
       })),
       hostId: room.hostId,
+      autoHost: isAutoHost(room),
       scores: room.scores,
       money: room.money,
       round: { index: room.roundIndex, total: room.match.length },
@@ -288,8 +330,16 @@ function reveal(room, result) {
   room.phase = "reveal";
   room.revealedAnswer = q ? q.answers[0] : null;
   room.lastResult = result;
-  room.deadline = null;
-  broadcast(room);
+  const hasNext = room.roundIndex + 1 < room.match.length;
+  if (isAutoHost(room)) {
+    const wait = hasNext ? REVEAL_AUTO_MS : GAMEOVER_REVEAL_MS;
+    room.deadline = Date.now() + wait;
+    broadcast(room);
+    room.timer = setTimeout(() => handleNext(room), wait);
+  } else {
+    room.deadline = null;
+    broadcast(room);
+  }
 }
 
 function goToSteal(room) {
@@ -420,9 +470,10 @@ function handleNext(room) {
 
 function handleStart(room, ws) {
   if (!connectedOnTeam(room, "A") || !connectedOnTeam(room, "B")) {
-    send(ws, { type: "error", message: "Beide Teams brauchen mindestens eine Person." });
+    if (ws) send(ws, { type: "error", message: "Beide Teams brauchen mindestens eine Person." });
     return;
   }
+  room.lobbyStartAt = null;
   room.match = buildMatch();
   room.roundIndex = 0;
   room.scores = { A: 0, B: 0 };
@@ -448,6 +499,7 @@ function handleRematch(room) {
   room.pendingBy = null;
   room.pendingKind = null;
   broadcast(room);
+  maybeAutoStart(room);
 }
 
 /**
@@ -505,12 +557,18 @@ function createHub() {
         const room = getOrCreateRoom(code);
 
         let playerId = msg.playerId;
+        const alreadyOccupied = [...room.players.values()].some(
+          (p) => p.connected && p.id !== playerId,
+        );
+        const mayHost = !alreadyOccupied && !!msg.wantHost;
         if (playerId && room.players.has(playerId)) {
           // reconnect
           const p = room.players.get(playerId);
           p.ws = ws;
           p.connected = true;
           if (msg.name) p.name = String(msg.name).slice(0, 24);
+          // Later joiners cannot become host, even with ?host=1
+          if (!alreadyOccupied && typeof msg.wantHost === "boolean") p.wantHost = msg.wantHost;
         } else {
           playerId = randomUUID();
           room.players.set(playerId, {
@@ -519,19 +577,23 @@ function createHub() {
             team: msg.team === "B" ? "B" : "A",
             ws,
             connected: true,
+            wantHost: mayHost,
           });
-          if (!room.hostId) room.hostId = playerId;
         }
+        assignHost(room);
         ws.roomCode = code;
         ws.playerId = playerId;
         send(ws, { type: "welcome", playerId, hostId: room.hostId });
         broadcast(room);
+        maybeAutoStart(room);
         return;
       }
 
       const room = rooms.get(ws.roomCode);
       if (!room || !ws.playerId || !room.players.has(ws.playerId)) return;
       const isHost = ws.playerId === room.hostId;
+      const auto = isAutoHost(room);
+      const canRun = auto || isHost;
 
       switch (msg.type) {
         case "buzz":
@@ -541,19 +603,19 @@ function createHub() {
           handleAnswer(room, ws.playerId, msg.text);
           break;
         case "start":
-          if (isHost && (room.phase === "lobby" || room.phase === "gameover")) handleStart(room, ws);
+          if (canRun && (room.phase === "lobby" || room.phase === "gameover")) handleStart(room, ws);
           break;
         case "next":
-          if (isHost) handleNext(room);
+          if (canRun) handleNext(room);
           break;
         case "skip":
-          if (isHost) handleSkip(room);
+          if (canRun) handleSkip(room);
           break;
         case "vote":
           handleVote(room, ws.playerId, !!msg.correct);
           break;
         case "rematch":
-          if (isHost) handleRematch(room);
+          if (canRun) handleRematch(room);
           break;
         case "buy":
           // Any teammate may spend the shared pot -- no host check.
@@ -570,13 +632,13 @@ function createHub() {
       const p = room.players.get(ws.playerId);
       if (p) {
         p.connected = false;
-        if (room.hostId === ws.playerId) {
-          const nextHost = [...room.players.values()].find((x) => x.connected);
-          room.hostId = nextHost ? nextHost.id : null;
-        }
+        assignHost(room);
         if (room.phase === "voting") {
           maybeFinishVote(room);
           if (room.phase === "voting") broadcast(room);
+        } else if (room.phase === "lobby") {
+          maybeAutoStart(room);
+          if (room.phase === "lobby") broadcast(room);
         } else {
           broadcast(room);
         }

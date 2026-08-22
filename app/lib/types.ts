@@ -56,6 +56,8 @@ export interface GameState {
   phase: Phase;
   players: Player[];
   hostId: string | null;
+  /** True when nobody volunteered as quizmaster — lobby/reveal run on timers. */
+  autoHost: boolean;
   scores: Record<Team, number>;
   money: Record<Team, number>;
   round: { index: number; total: number };

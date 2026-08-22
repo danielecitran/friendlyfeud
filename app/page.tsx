@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Goose } from "./room/[code]/Goose";
+import { ShareLink } from "./ShareLink";
 
 function randomCode() {
   return Array.from({ length: 4 }, () =>
@@ -15,12 +16,20 @@ export default function Home() {
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [team, setTeam] = useState<"A" | "B">("A");
+  const [wantHost, setWantHost] = useState(false);
+  const [created, setCreated] = useState<string | null>(null);
 
-  const go = (roomCode: string) => {
+  const go = (roomCode: string, asHost = false) => {
     const c = roomCode.toUpperCase().trim();
     if (!c || !name.trim()) return;
     const params = new URLSearchParams({ name: name.trim(), team });
+    if (asHost) params.set("host", "1");
     router.push(`/room/${c}?${params.toString()}`);
+  };
+
+  const create = () => {
+    if (!name.trim()) return;
+    setCreated(randomCode());
   };
 
   return (
@@ -55,30 +64,50 @@ export default function Home() {
         </label>
       </fieldset>
 
-      <div className="flex gap-2">
-        <input
-          value={code}
-          onChange={(e) => setCode(e.target.value.toUpperCase())}
-          placeholder="RAUMCODE"
-          maxLength={6}
-          className="w-full border border-neutral-400 bg-white px-2 py-1 uppercase"
-        />
-        <button
-          onClick={() => go(code)}
-          disabled={!name.trim() || !code.trim()}
-          className="border border-neutral-700 bg-neutral-200 px-3 py-1 disabled:opacity-40"
-        >
-          Beitreten
-        </button>
-      </div>
+      {created ? (
+        <>
+          <label className="block text-sm">
+            <input type="checkbox" checked={wantHost} onChange={(e) => setWantHost(e.target.checked)} />{" "}
+            Ich will Host sein (sonst startet das Spiel automatisch)
+          </label>
+          <ShareLink code={created} />
+          <p className="text-sm">Raum {created}. Link teilen, dann selbst eintreten.</p>
+          <button
+            onClick={() => go(created, wantHost)}
+            disabled={!name.trim()}
+            className="border border-neutral-700 bg-neutral-200 py-2 font-bold disabled:opacity-40"
+          >
+            Raum betreten
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="flex gap-2">
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              placeholder="RAUMCODE"
+              maxLength={6}
+              className="w-full border border-neutral-400 bg-white px-2 py-1 uppercase"
+            />
+            <button
+              onClick={() => go(code)}
+              disabled={!name.trim() || !code.trim()}
+              className="border border-neutral-700 bg-neutral-200 px-3 py-1 disabled:opacity-40"
+            >
+              Beitreten
+            </button>
+          </div>
 
-      <button
-        onClick={() => go(randomCode())}
-        disabled={!name.trim()}
-        className="border border-neutral-700 bg-neutral-200 py-1 disabled:opacity-40"
-      >
-        Neuen Raum erstellen
-      </button>
+          <button
+            onClick={create}
+            disabled={!name.trim()}
+            className="border border-neutral-700 bg-neutral-200 py-1 disabled:opacity-40"
+          >
+            Neuen Raum erstellen
+          </button>
+        </>
+      )}
     </main>
   );
 }

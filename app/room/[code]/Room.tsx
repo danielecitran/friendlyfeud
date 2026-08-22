@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useGameSocket } from "../../lib/useGameSocket";
 import type { GameState, Notice, Player, ShopView, Team } from "../../lib/types";
 import { Goose, type GooseMood } from "./Goose";
+import { ShareLink } from "../../ShareLink";
 
 const label = (t: Team) => (t === "A" ? "1" : "2");
 
@@ -185,10 +186,12 @@ export function Room({
   code,
   initialName,
   initialTeam,
+  initialWantHost = false,
 }: {
   code: string;
   initialName: string;
   initialTeam: Team;
+  initialWantHost?: boolean;
 }) {
   const [name] = useState(initialName);
   const [team] = useState<Team>(initialTeam);
@@ -196,7 +199,7 @@ export function Room({
   const [joinTeam, setJoinTeam] = useState<Team>("A");
   const [answer, setAnswer] = useState("");
 
-  const { state, playerId, connected, send } = useGameSocket(code, name, team);
+  const { state, playerId, connected, send } = useGameSocket(code, name, team, initialWantHost);
 
   const live = state?.phase === "live";
   useEffect(() => {
@@ -255,6 +258,8 @@ export function Room({
   const me = state.players.find((p) => p.id === playerId);
   const myTeam: Team = me?.team ?? team;
   const amHost = playerId === state.hostId;
+  const autoHost = state.autoHost;
+  const canRun = autoHost || amHost;
   const amBuzzer = state.buzzedBy?.id === playerId;
   const canSteal = state.phase === "stealing" && myTeam === state.stealTeam;
   const myTurn = (state.phase === "answering" && amBuzzer) || canSteal;
@@ -297,8 +302,20 @@ export function Room({
           <TeamList team="A" players={teamA} meId={playerId} scores={state.scores.A} money={state.money.A} />
           <TeamList team="B" players={teamB} meId={playerId} scores={state.scores.B} money={state.money.B} />
         </div>
-        <p className="text-sm">Code {code} teilen zum Beitreten.</p>
-        {amHost ? (
+        <ShareLink code={code} />
+        {autoHost ? (
+          <p className="text-sm">
+            {bothTeamsReady
+              ? "Automatischer Host: Spiel startet gleich."
+              : "Automatischer Host: startet, sobald beide Teams da sind."}
+            {bothTeamsReady && state.deadline ? (
+              <>
+                {" "}
+                <Countdown deadline={state.deadlineLocal} />
+              </>
+            ) : null}
+          </p>
+        ) : amHost ? (
           <button
             onClick={() => send({ type: "start" })}
             disabled={!bothTeamsReady}
@@ -329,7 +346,7 @@ export function Room({
           <TeamList team="B" players={teamB} meId={playerId} scores={state.scores.B} money={state.money.B} />
         </div>
         <p>Reichstes Team: Team {label(richest)}</p>
-        {amHost ? (
+        {canRun ? (
           <button
             onClick={() => send({ type: "rematch" })}
             className="border border-neutral-700 bg-neutral-200 px-3 py-2"
@@ -364,7 +381,7 @@ export function Room({
     <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-4 p-4">
       {header}
 
-      {state.notices.length > 0 && (
+      {state.notices && state.notices.length > 0 && (
         <div className="border border-neutral-700 bg-neutral-200 p-2 text-sm">
           {state.notices.map((n, i) => (
             <p key={i}>{noticeText(n)}</p>
@@ -483,7 +500,7 @@ export function Room({
         />
       )}
 
-      {amHost && (
+      {canRun && (
         <div className="flex flex-wrap gap-2 text-sm">
           {state.phase !== "reveal" && (
             <button
@@ -498,7 +515,11 @@ export function Room({
               onClick={() => send({ type: "next" })}
               className="border border-neutral-700 bg-neutral-200 px-3 py-1"
             >
-              {state.round.index + 1 < state.round.total ? "Nächste Frage" : "Endstand"}
+              {state.round.index + 1 < state.round.total
+                ? autoHost
+                  ? "Weiter (Shop überspringen)"
+                  : "Nächste Frage"
+                : "Endstand"}
             </button>
           )}
         </div>

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameState, Team } from "./types";
 
 type Outgoing =
-  | { type: "join"; code: string; name: string; team: Team; playerId?: string }
+  | { type: "join"; code: string; name: string; team: Team; playerId?: string; wantHost?: boolean }
   | { type: "buzz" }
   | { type: "answer"; text: string }
   | { type: "start" }
@@ -25,7 +25,12 @@ export interface GameSocket {
  * Connects to /ws, joins the room, and exposes the latest server state snapshot.
  * playerId persists in sessionStorage so a refresh reconnects as the same player.
  */
-export function useGameSocket(code: string, name: string, team: Team): GameSocket {
+export function useGameSocket(
+  code: string,
+  name: string,
+  team: Team,
+  wantHost = false,
+): GameSocket {
   const [state, setState] = useState<GameState | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
@@ -54,7 +59,7 @@ export function useGameSocket(code: string, name: string, team: Team): GameSocke
         if (disposed) return;
         setConnected(true);
         const savedId = sessionStorage.getItem(storageKey) || undefined;
-        ws.send(JSON.stringify({ type: "join", code, name, team, playerId: savedId }));
+        ws.send(JSON.stringify({ type: "join", code, name, team, playerId: savedId, wantHost }));
       };
 
       ws.onmessage = (ev) => {
@@ -99,7 +104,7 @@ export function useGameSocket(code: string, name: string, team: Team): GameSocke
         ws.addEventListener("open", () => ws.close());
       }
     };
-  }, [code, name, team]);
+  }, [code, name, team, wantHost]);
 
   const send = useCallback((msg: Outgoing) => {
     const ws = wsRef.current;
