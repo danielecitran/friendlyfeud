@@ -167,6 +167,9 @@ function statusLine(state: GameState): string {
   if (state.phase === "stealing" && state.stealTeam) {
     return `Steal: Team ${label(state.stealTeam)} darf klauen (halbe Punkte).`;
   }
+  if (state.phase === "voting" && state.guess) {
+    return `${state.guess.name} sagt: „${state.guess.text}“. Zählt das? Teams gleich gewichtet.`;
+  }
   if (state.phase === "reveal") {
     if (state.lastResult?.correct && state.lastResult.awardedTeam) {
       return `Richtig. Team ${label(state.lastResult.awardedTeam)} +${state.lastResult.points} Pkt${
@@ -440,32 +443,49 @@ export function Room({
         </div>
       )}
 
+<<<<<<< Updated upstream
       {state.shop && (
         <Shop
           shop={state.shop}
           money={state.money[myTeam]}
           onBuy={(itemId, targetPlayerId) => send({ type: "buy", itemId, targetPlayerId })}
         />
+=======
+      {state.phase === "voting" && (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm">
+            {state.vote ? `${state.vote.voted}/${state.vote.total} Stimmen` : ""}
+            {state.deadline ? (
+              <>
+                {" "}
+                · <Countdown deadline={state.deadlineLocal} />
+              </>
+            ) : null}
+          </p>
+          <div className="flex gap-2">
+            <button
+              onClick={() => send({ type: "vote", correct: true })}
+              className={`flex-1 border px-3 py-2 ${
+                state.vote?.mine === true ? "border-neutral-800 bg-neutral-300" : "border-neutral-400 bg-white"
+              }`}
+            >
+              Zählt trotzdem
+            </button>
+            <button
+              onClick={() => send({ type: "vote", correct: false })}
+              className={`flex-1 border px-3 py-2 ${
+                state.vote?.mine === false ? "border-neutral-800 bg-neutral-300" : "border-neutral-400 bg-white"
+              }`}
+            >
+              Falsch
+            </button>
+          </div>
+        </div>
+>>>>>>> Stashed changes
       )}
 
       {amHost && (
         <div className="flex flex-wrap gap-2 text-sm">
-          {(state.phase === "answering" || state.phase === "stealing") && (
-            <>
-              <button
-                onClick={() => send({ type: "override", correct: true })}
-                className="border border-neutral-700 bg-neutral-200 px-2 py-1"
-              >
-                Zählt trotzdem
-              </button>
-              <button
-                onClick={() => send({ type: "override", correct: false })}
-                className="border border-neutral-700 bg-neutral-200 px-2 py-1"
-              >
-                Falsch
-              </button>
-            </>
-          )}
           {state.phase !== "reveal" && (
             <button
               onClick={() => send({ type: "skip" })}

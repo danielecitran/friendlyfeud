@@ -6,6 +6,7 @@ export type Phase =
   | "live"
   | "answering"
   | "stealing"
+  | "voting"
   | "reveal"
   | "gameover";
 
@@ -69,6 +70,7 @@ export interface GameState {
   lastResult: LastResult | null;
   answer: string | null;
   winner: Team | "TIE" | null;
+<<<<<<< Updated upstream
 
   // --- shop / powerups ---
   /** This device's player is blacked out this round ("Sack über den Kopf"). */
@@ -82,4 +84,9 @@ export interface GameState {
   notices: Notice[];
   /** Null until the player is in a team. */
   shop: ShopView | null;
+=======
+  /** Shown during voting: the guess everyone is judging. */
+  guess: { text: string; name: string; team: Team } | null;
+  vote: { mine: boolean | null; voted: number; total: number } | null;
+>>>>>>> Stashed changes
 }

@@ -3,6 +3,7 @@
 
 const { randomUUID } = require("crypto");
 const { QUESTIONS } = require("./questions");
+<<<<<<< Updated upstream
 const { isCorrect, award } = require("./engine");
 const { ITEMS, byId, discountPct, priceFor } = require("./shop");
 
@@ -35,6 +36,13 @@ function emptyShop() {
     notices: [], // public sabotage announcements for the current question
   };
 }
+=======
+const { award, tallyVotes } = require("./engine");
+
+const PREP_MS = 1000; // buzz is locked for ~1s after a question goes live
+const ANSWER_MS = 15000; // time to type an answer (buzz and steal)
+const VOTE_MS = 12000; // poll window for "zählt trotzdem" / "falsch"
+>>>>>>> Stashed changes
 
 /** @type {Map<string, Room>} */
 const rooms = new Map();
@@ -62,7 +70,14 @@ function getOrCreateRoom(code) {
       lastResult: null,
       revealedAnswer: null,
       timer: null,
+<<<<<<< Updated upstream
       shop: emptyShop(),
+=======
+      votes: new Map(), // playerId -> boolean (true = zählt)
+      pendingGuess: null,
+      pendingBy: null,
+      pendingKind: null, // "buzz" | "steal"
+>>>>>>> Stashed changes
     };
     rooms.set(code, room);
   }
@@ -95,6 +110,7 @@ function publicPlayer(room, id) {
   return { id: p.id, name: p.name, team: p.team };
 }
 
+<<<<<<< Updated upstream
 /**
  * "gans" -> "G··· (4 Zeichen)". Only ever sent to the team that bought the hint.
  * Answers of 1-2 characters (numbers, mostly) get length only -- revealing the
@@ -150,11 +166,17 @@ function serialize(room, viewerId) {
 
   const showQuestion =
     ["prep", "live", "answering", "stealing", "reveal"].includes(room.phase) && !sacked;
+=======
+function serialize(room, viewerId) {
+  const showQuestion = ["prep", "live", "answering", "stealing", "voting", "reveal"].includes(room.phase);
+>>>>>>> Stashed changes
   const q = currentQuestion(room);
   let winner = null;
   if (room.phase === "gameover") {
     winner = room.scores.A === room.scores.B ? "TIE" : room.scores.A > room.scores.B ? "A" : "B";
   }
+  const connected = [...room.players.values()].filter((p) => p.connected);
+  const guesser = room.pendingBy ? publicPlayer(room, room.pendingBy) : null;
   return {
     type: "state",
     state: {
@@ -182,18 +204,31 @@ function serialize(room, viewerId) {
       buzzedBy: room.buzzedBy ? publicPlayer(room, room.buzzedBy) : null,
       stealTeam: room.stealTeam,
       deadline: room.deadline,
-      // Clients must not subtract an absolute server timestamp from their own
-      // clock -- device clocks drift. Ship ours so they can correct for it.
       serverNow: Date.now(),
       lastResult: room.lastResult,
       answer: ["reveal", "gameover"].includes(room.phase) ? room.revealedAnswer : null,
       winner,
+      guess:
+        room.phase === "voting" && room.pendingGuess && guesser
+          ? { text: room.pendingGuess, name: guesser.name, team: guesser.team }
+          : null,
+      vote:
+        room.phase === "voting"
+          ? {
+              mine: room.votes.has(viewerId) ? room.votes.get(viewerId) : null,
+              voted: connected.filter((p) => room.votes.has(p.id)).length,
+              total: connected.length,
+            }
+          : null,
     },
   };
 }
 
 function broadcast(room) {
+<<<<<<< Updated upstream
   // One payload per player -- see serialize(): hints and blackouts are per viewer.
+=======
+>>>>>>> Stashed changes
   for (const p of room.players.values()) {
     if (p.connected && p.ws.readyState === 1) {
       try {
@@ -246,6 +281,10 @@ function startQuestion(room) {
   room.deadline = null;
   room.lastResult = null;
   room.revealedAnswer = null;
+  room.votes = new Map();
+  room.pendingGuess = null;
+  room.pendingBy = null;
+  room.pendingKind = null;
   broadcast(room);
   room.timer = setTimeout(() => {
     room.phase = "live"; // buzzers open
@@ -279,6 +318,10 @@ function goToSteal(room) {
     return;
   }
   room.stealTeam = stealTeam;
+  room.votes = new Map();
+  room.pendingGuess = null;
+  room.pendingBy = null;
+  room.pendingKind = null;
   if (!connectedOnTeam(room, stealTeam)) {
     reveal(room, { correct: false, reason: "no-steal-players" });
     return;
@@ -300,6 +343,49 @@ function applyCorrect(room, team, isSteal) {
   room.scores[team] += points;
   room.money[team] += money;
   reveal(room, { correct: true, awardedTeam: team, points, money, steal: isSteal });
+}
+
+function startVote(room, playerId, text, kind) {
+  clearTimer(room);
+  room.phase = "voting";
+  room.pendingGuess = String(text).trim();
+  room.pendingBy = playerId;
+  room.pendingKind = kind;
+  room.votes = new Map();
+  room.deadline = Date.now() + VOTE_MS;
+  broadcast(room);
+  room.timer = setTimeout(() => resolveVote(room), VOTE_MS);
+}
+
+function resolveVote(room) {
+  if (room.phase !== "voting") return;
+  const result = tallyVotes([...room.players.values()], room.votes);
+  const isSteal = room.pendingKind === "steal";
+  if (result.correct) {
+    const team = isSteal ? room.stealTeam : teamOf(room, room.pendingBy);
+    applyCorrect(room, team, isSteal);
+  } else if (isSteal) {
+    reveal(room, { correct: false, reason: "vote-wrong" });
+  } else {
+    goToSteal(room);
+  }
+}
+
+function maybeFinishVote(room) {
+  if (room.phase !== "voting") return;
+  const connected = [...room.players.values()].filter((p) => p.connected);
+  if (connected.length === 0 || connected.every((p) => room.votes.has(p.id))) {
+    resolveVote(room);
+  }
+}
+
+function handleVote(room, playerId, correct) {
+  if (room.phase !== "voting") return;
+  const p = room.players.get(playerId);
+  if (!p || !p.connected) return;
+  room.votes.set(playerId, !!correct);
+  maybeFinishVote(room);
+  if (room.phase === "voting") broadcast(room);
 }
 
 // ---- Message handlers ----
@@ -324,26 +410,19 @@ function handleBuzz(room, playerId) {
 function handleAnswer(room, playerId, text) {
   const q = currentQuestion(room);
   if (!q) return;
+<<<<<<< Updated upstream
   if (!String(text || "").trim()) return; // empty is not a guess
   if (room.shop.active.sackedPlayerId === playerId) return; // blacked out this round
+=======
+  const guess = String(text || "").trim();
+  if (!guess) return;
+>>>>>>> Stashed changes
   if (room.phase === "answering") {
-    if (playerId !== room.buzzedBy) return; // only the buzzing player may answer
-    if (isCorrect(text, q.answers)) applyCorrect(room, teamOf(room, playerId), false);
-    else goToSteal(room);
+    if (playerId !== room.buzzedBy) return;
+    startVote(room, playerId, guess, "buzz");
   } else if (room.phase === "stealing") {
-    if (teamOf(room, playerId) !== room.stealTeam) return; // only the steal team
-    if (isCorrect(text, q.answers)) applyCorrect(room, room.stealTeam, true);
-    else reveal(room, { correct: false, reason: "steal-wrong" });
-  }
-}
-
-function handleOverride(room, correct) {
-  if (room.phase === "answering") {
-    if (correct) applyCorrect(room, teamOf(room, room.buzzedBy), false);
-    else goToSteal(room);
-  } else if (room.phase === "stealing") {
-    if (correct) applyCorrect(room, room.stealTeam, true);
-    else reveal(room, { correct: false, reason: "override" });
+    if (teamOf(room, playerId) !== room.stealTeam) return;
+    startVote(room, playerId, guess, "steal");
   }
 }
 
@@ -385,6 +464,10 @@ function handleRematch(room) {
   room.deadline = null;
   room.lastResult = null;
   room.revealedAnswer = null;
+  room.votes = new Map();
+  room.pendingGuess = null;
+  room.pendingBy = null;
+  room.pendingKind = null;
   broadcast(room);
 }
 
@@ -419,7 +502,7 @@ function handleBuy(room, playerId, itemId, targetPlayerId) {
 }
 
 function handleSkip(room) {
-  if (!["prep", "live", "answering", "stealing"].includes(room.phase)) return;
+  if (!["prep", "live", "answering", "stealing", "voting"].includes(room.phase)) return;
   reveal(room, { correct: false, reason: "skipped" });
 }
 
@@ -487,8 +570,8 @@ function createHub() {
         case "skip":
           if (isHost) handleSkip(room);
           break;
-        case "override":
-          if (isHost) handleOverride(room, !!msg.correct);
+        case "vote":
+          handleVote(room, ws.playerId, !!msg.correct);
           break;
         case "rematch":
           if (isHost) handleRematch(room);
@@ -512,7 +595,12 @@ function createHub() {
           const nextHost = [...room.players.values()].find((x) => x.connected);
           room.hostId = nextHost ? nextHost.id : null;
         }
-        broadcast(room);
+        if (room.phase === "voting") {
+          maybeFinishVote(room);
+          if (room.phase === "voting") broadcast(room);
+        } else {
+          broadcast(room);
+        }
       }
     });
   }

@@ -64,4 +64,33 @@ function award(difficulty, isSteal) {
   };
 }
 
-module.exports = { normalize, levenshtein, isCorrect, award, toleranceFor };
+/**
+ * Team-weighted poll. Each connected team has total weight 1, split equally
+ * among that team's connected players. Tie (including no votes) = not correct.
+ *
+ * @param {{ id: string, team: "A" | "B", connected: boolean }[]} players
+ * @param {Map<string, boolean> | Record<string, boolean>} votes true = zählt
+ */
+function tallyVotes(players, votes) {
+  const get = votes instanceof Map ? (id) => (votes.has(id) ? votes.get(id) : undefined) : (id) => votes[id];
+  const connected = players.filter((p) => p.connected && (p.team === "A" || p.team === "B"));
+  const size = {
+    A: connected.filter((p) => p.team === "A").length,
+    B: connected.filter((p) => p.team === "B").length,
+  };
+  let yes = 0;
+  let no = 0;
+  let voted = 0;
+  for (const p of connected) {
+    const choice = get(p.id);
+    if (choice === undefined) continue;
+    voted += 1;
+    const n = size[p.team];
+    const w = n > 0 ? 1 / n : 0;
+    if (choice) yes += w;
+    else no += w;
+  }
+  return { yes, no, voted, total: connected.length, correct: yes > no };
+}
+
+module.exports = { normalize, levenshtein, isCorrect, award, toleranceFor, tallyVotes };
