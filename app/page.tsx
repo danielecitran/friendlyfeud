@@ -10,6 +10,7 @@ import {
   btnToggle,
   inputField,
 } from "./lib/uiClasses";
+import { unlockGameAudio } from "./lib/playGameSound";
 
 function randomCode() {
   return Array.from({ length: 4 }, () =>
@@ -47,6 +48,7 @@ export default function Home() {
   }, []);
 
   const enterRoom = (roomCode: string) => {
+    unlockGameAudio();
     const c = roomCode.toUpperCase().trim();
     const params = new URLSearchParams({ name: name.trim(), team });
     router.push(`/room/${c}?${params.toString()}`);

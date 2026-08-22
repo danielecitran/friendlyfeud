@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGameSocket } from "../../lib/useGameSocket";
 import { statusLine, teamLabel } from "../../lib/gameUi";
-import { playBuzzSound, playWinSound } from "../../lib/playGameSound";
+import { playBuzzSound, playStartSound, playWinSound, unlockGameAudio } from "../../lib/playGameSound";
+import { useGameAudioUnlock } from "../../lib/useGameAudioUnlock";
 import { btnAccent, inputField, linkPillDark } from "../../lib/uiClasses";
 import { useCountdown } from "../../lib/useCountdown";
 import type { GooseMood } from "./Goose";
@@ -32,6 +33,7 @@ export function Room({
   const [answer, setAnswer] = useState("");
 
   const { state, playerId, connected, error, send } = useGameSocket(code, name, team);
+  useGameAudioUnlock();
 
   const bothTeamsReady =
     !!state &&
@@ -74,7 +76,12 @@ export function Room({
     if (!state) return;
     const prev = prevPhaseRef.current;
     prevPhaseRef.current = state.phase;
-    if (state.phase === "gameover" && prev !== "gameover" && prev !== null) {
+    if (prev === null) return;
+
+    if (prev === "lobby" && state.phase !== "lobby") {
+      playStartSound();
+    }
+    if (state.phase === "gameover" && prev !== "gameover") {
       playWinSound();
     }
   }, [state?.phase, state]);
@@ -219,7 +226,10 @@ export function Room({
               armed={(livePhase || lobbyBuzzReady) && myTeam === "A"}
               lit={state.buzzedBy?.team === "A"}
               frozen={frozenA}
-              onBuzz={() => send({ type: "buzz" })}
+              onBuzz={() => {
+                unlockGameAudio();
+                send({ type: "buzz" });
+              }}
             />
           </div>
           <div className="justify-self-center">
@@ -234,7 +244,10 @@ export function Room({
               armed={(livePhase || lobbyBuzzReady) && myTeam === "B"}
               lit={state.buzzedBy?.team === "B"}
               frozen={frozenB}
-              onBuzz={() => send({ type: "buzz" })}
+              onBuzz={() => {
+                unlockGameAudio();
+                send({ type: "buzz" });
+              }}
             />
           </div>
         </div>

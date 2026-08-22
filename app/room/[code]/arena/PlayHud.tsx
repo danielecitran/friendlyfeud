@@ -12,6 +12,7 @@ import {
   btnShop,
   inputField,
 } from "../../../lib/uiClasses";
+import { unlockGameAudio } from "../../../lib/playGameSound";
 import type { GameState, ShopView, Team } from "../../../lib/types";
 
 function ShopPanel({
@@ -157,7 +158,10 @@ export function PlayHud({
           ) : amHost ? (
             <button
               type="button"
-              onClick={() => onSend({ type: "start" })}
+              onClick={() => {
+                unlockGameAudio();
+                onSend({ type: "start" });
+              }}
               className={`w-full ${btnPrimary}`}
               disabled={!bothTeamsReady}
             >
@@ -197,7 +201,10 @@ export function PlayHud({
         (canRun ? (
           <button
             type="button"
-            onClick={() => onSend({ type: "rematch" })}
+            onClick={() => {
+              unlockGameAudio();
+              onSend({ type: "rematch" });
+            }}
             className={`w-full ${btnPrimary}`}
           >
             Nochmal spielen
