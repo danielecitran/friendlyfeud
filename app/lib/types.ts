@@ -6,7 +6,6 @@ export type Phase =
   | "live"
   | "answering"
   | "stealing"
-  | "voting"
   | "reveal"
   | "gameover";
 
@@ -20,7 +19,6 @@ export interface Player {
 export interface LastResult {
   correct: boolean;
   awardedTeam?: Team;
-  points?: number;
   money?: number;
   steal?: boolean;
   reason?: string;
@@ -58,7 +56,6 @@ export interface GameState {
   hostId: string | null;
   /** True when nobody volunteered as quizmaster — lobby/reveal run on timers. */
   autoHost: boolean;
-  scores: Record<Team, number>;
   money: Record<Team, number>;
   round: { index: number; total: number };
   question: { prompt: string; difficulty: number; category: string } | null;
@@ -72,9 +69,6 @@ export interface GameState {
   lastResult: LastResult | null;
   answer: string | null;
   winner: Team | "TIE" | null;
-  /** Shown during voting: the guess everyone is judging. */
-  guess: { text: string; name: string; team: Team } | null;
-  vote: { mine: boolean | null; voted: number; total: number } | null;
 
   // --- shop / powerups ---
   /** This device's player is blacked out this round ("Sack über den Kopf"). */

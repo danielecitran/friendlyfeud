@@ -129,11 +129,11 @@ export function GameOverCelebration({
         >
           <p>
             <span className="text-muted">Team 1</span>{" "}
-            <strong className="text-ink">{state.scores.A}</strong>
+            <strong className="text-gold">${state.money.A}</strong>
           </p>
           <p>
             <span className="text-muted">Team 2</span>{" "}
-            <strong className="text-ink">{state.scores.B}</strong>
+            <strong className="text-gold">${state.money.B}</strong>
           </p>
         </motion.div>
       </motion.div>

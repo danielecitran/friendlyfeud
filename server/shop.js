@@ -13,23 +13,23 @@ const ITEMS = [
   {
     id: "hinweis",
     name: "Hinweis",
-    cost: 50,
+    cost: 30,
     needsTarget: false,
     secret: true,
-    desc: "Erster Buchstabe und Länge der Antwort - nur für euer Team.",
+    desc: "Erster Buchstabe und Länge der Antwort — nur für euer Team.",
   },
   {
     id: "extrazeit",
     name: "Extra Zeit",
-    cost: 75,
+    cost: 50,
     needsTarget: false,
     secret: true,
-    desc: "+5 Sekunden auf euer Antwortfenster.",
+    desc: "+3 Sekunden auf euer Antwortfenster.",
   },
   {
     id: "freeze",
     name: "Freeze",
-    cost: 100,
+    cost: 65,
     needsTarget: false,
     secret: false,
     desc: "Der Buzzer des Gegnerteams bleibt 3s länger gesperrt.",
@@ -37,7 +37,7 @@ const ITEMS = [
   {
     id: "sack",
     name: "Sack über den Kopf",
-    cost: 150,
+    cost: 85,
     needsTarget: true,
     secret: false,
     desc: "Eine Person im Gegnerteam sieht eine Runde lang nur Schwarz.",
@@ -47,22 +47,21 @@ const ITEMS = [
 const byId = new Map(ITEMS.map((i) => [i.id, i]));
 
 /**
- * Rubber banding: the trailing team buys cheaper, so a runaway lead cannot
- * simply out-spend the comeback. Based on points behind, not money.
+ * Rubber banding: the trailing team buys cheaper, based on cash behind.
  */
-function discountPct(scores, team) {
+function discountPct(money, team) {
   const other = team === "A" ? "B" : "A";
-  const behind = (scores[other] || 0) - (scores[team] || 0);
-  if (behind >= 500) return 40;
-  if (behind >= 200) return 25;
+  const behind = (money[other] || 0) - (money[team] || 0);
+  if (behind >= 180) return 35;
+  if (behind >= 80) return 25;
   return 0;
 }
 
 /** Discounted price, rounded to whole $5 so the shop reads cleanly. */
-function priceFor(itemId, scores, team) {
+function priceFor(itemId, money, team) {
   const item = byId.get(itemId);
   if (!item) return null;
-  const pct = discountPct(scores, team);
+  const pct = discountPct(money, team);
   return Math.round((item.cost * (100 - pct)) / 100 / 5) * 5;
 }
 

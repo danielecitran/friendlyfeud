@@ -11,7 +11,6 @@ export function TeamBuzzer({
   team,
   players,
   meId,
-  scores,
   money,
   armed,
   lit,
@@ -21,7 +20,6 @@ export function TeamBuzzer({
   team: Team;
   players: Player[];
   meId: string | null;
-  scores: number;
   money: number;
   /** This device may press it (live + own team + not frozen). */
   armed: boolean;
@@ -42,8 +40,6 @@ export function TeamBuzzer({
           {teamName(team, mine)}
         </p>
         <p className="mt-1 text-base text-muted">
-          <span className="font-bold text-ink">{scores}</span> Punkte
-          <span className="mx-2 text-muted/40">·</span>
           <span className="font-semibold text-gold">${money}</span>
         </p>
       </div>

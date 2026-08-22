@@ -3,19 +3,15 @@
 
 const { randomUUID } = require("crypto");
 const { QUESTIONS } = require("./questions");
-const { award, tallyVotes } = require("./engine");
+const { award, isCorrect } = require("./engine");
 const { ITEMS, byId, discountPct, priceFor } = require("./shop");
 
 const PREP_MS = 1000; // buzz is locked for ~1s after a question goes live
-const ANSWER_MS = 15000; // time to type an answer (buzz and steal)
-const VOTE_MS = 12000; // poll window for "zählt trotzdem" / "falsch"
+const ANSWER_MS = 6000; // time to type an answer (buzz and steal)
 const FREEZE_MS = 3000; // "Freeze": extra buzzer lock on the target team
-const EXTRA_MS = 5000; // "Extra Zeit": added to the buyer's answer window
-// Seed money. Without it a team that never wins a question has $0 all match, so
-// the trailing-team discount would be a discount on an empty wallet -- the shop
-// would be dead for exactly the team it is meant to help.
-const START_MONEY = 100;
-const LOBBY_START_MS = 5000; // auto-host: wait so the other team can still join
+const EXTRA_MS = 3000; // "Extra Zeit": added to the buyer's answer window
+// Seed money so the shop stays usable even after a rough start.
+const START_MONEY = 60;
 const REVEAL_AUTO_MS = 20000; // auto-host: shop window between questions
 const GAMEOVER_REVEAL_MS = 5000; // last question has no shop
 const MAX_TEAM_PLAYERS = 3;
@@ -27,8 +23,7 @@ function emptyEffects() {
     freezeUntil: null, // absolute time the delay ends
     extraTime: { A: false, B: false },
     hint: { A: false, B: false },
-    sackedPlayerId: null, // this player sees a black screen this round
-    sackedByTeam: null,
+    sackedPlayerIds: new Set(), // blacked out this round — can stack across teams
   };
 }
 
@@ -56,10 +51,10 @@ function newRoomState(code, hostToken) {
     hostTokenUsed: false,
     players: new Map(), // id -> { id, name, team, ws, connected }
     hostId: null,
+    manualHost: false, // false = auto timers (lobby start, shop, next question)
     phase: "lobby",
     match: [],
     roundIndex: 0,
-    scores: { A: 0, B: 0 },
     money: { A: 0, B: 0 },
     buzzedBy: null,
     stealTeam: null,
@@ -68,10 +63,6 @@ function newRoomState(code, hostToken) {
     revealedAnswer: null,
     timer: null,
     shop: emptyShop(),
-    votes: new Map(), // playerId -> boolean (true = zählt)
-    pendingGuess: null,
-    pendingBy: null,
-    pendingKind: null, // "buzz" | "steal"
   };
 }
 
@@ -110,12 +101,14 @@ function connectedOnTeam(room, team) {
 }
 
 function isAutoHost(room) {
-  if (!room.hostId) return true;
-  const host = room.players.get(room.hostId);
-  return !host?.connected;
+  return !room.manualHost;
 }
 
 function assignHost(room) {
+  if (!room.manualHost) {
+    room.hostId = null;
+    return;
+  }
   if (room.hostId) {
     const host = room.players.get(room.hostId);
     if (host?.connected) return;
@@ -124,28 +117,15 @@ function assignHost(room) {
   room.hostId = any ? any.id : null;
 }
 
-/** In auto-host mode, start once both teams are present (short countdown). */
+/** Lobby waits for a buzzer press — no auto countdown. */
 function maybeAutoStart(room) {
   if (room.phase !== "lobby") return;
-  if (!isAutoHost(room) || !connectedOnTeam(room, "A") || !connectedOnTeam(room, "B")) {
-    if (room.lobbyStartAt) {
-      room.lobbyStartAt = null;
-      room.deadline = null;
-      clearTimer(room);
-      broadcast(room);
-    }
-    return;
-  }
-  if (room.lobbyStartAt) return;
-  room.lobbyStartAt = Date.now() + LOBBY_START_MS;
-  room.deadline = room.lobbyStartAt;
-  broadcast(room);
-  clearTimer(room);
-  room.timer = setTimeout(() => {
+  if (room.lobbyStartAt || room.deadline) {
     room.lobbyStartAt = null;
-    if (room.phase !== "lobby") return;
-    handleStart(room, null);
-  }, LOBBY_START_MS);
+    room.deadline = null;
+    clearTimer(room);
+    broadcast(room);
+  }
 }
 
 function clearTimer(room) {
@@ -180,7 +160,7 @@ function buildShopView(room, team) {
   return {
     // Shop is open during reveal, and only while a next question still exists.
     open: room.phase === "reveal" && room.roundIndex + 1 < room.match.length,
-    discountPct: discountPct(room.scores, team),
+    discountPct: discountPct(room.money, team),
     alreadyBought: room.shop.bought[team],
     nextDifficulty: nextQ ? nextQ.difficulty : null,
     items: ITEMS.map((i) => ({
@@ -188,7 +168,7 @@ function buildShopView(room, team) {
       name: i.name,
       desc: i.desc,
       cost: i.cost,
-      price: priceFor(i.id, room.scores, team),
+      price: priceFor(i.id, room.money, team),
       needsTarget: i.needsTarget,
     })),
     targets: [...room.players.values()]
@@ -202,6 +182,27 @@ function buildShopView(room, team) {
   };
 }
 
+function isSacked(act, playerId) {
+  return act.sackedPlayerIds instanceof Set
+    ? act.sackedPlayerIds.has(playerId)
+    : false;
+}
+
+function canBuzz(room, playerId) {
+  if (isSacked(room.shop.active, playerId)) return false;
+  const act = room.shop.active;
+  const team = teamOf(room, playerId);
+  if (act.freezeTeam === team && act.freezeUntil && Date.now() < act.freezeUntil) {
+    return false;
+  }
+  return true;
+}
+
+/** Anyone left who could still press the buzzer? */
+function anyoneCanBuzz(room) {
+  return [...room.players.values()].some((p) => p.connected && canBuzz(room, p.id));
+}
+
 /**
  * Serialized per viewer, not once for the room: the hint must reach only the
  * team that paid for it, and a sacked player must not receive the question text
@@ -213,17 +214,15 @@ function serialize(room, viewerId) {
   if (!room.shop) room.shop = emptyShop();
   const act = room.shop.active || emptyEffects();
   const inRound = ["prep", "live", "answering", "stealing"].includes(room.phase);
-  const sacked = inRound && act.sackedPlayerId === viewerId;
+  const sacked = inRound && isSacked(act, viewerId);
 
   const showQuestion =
-    ["prep", "live", "answering", "stealing", "voting", "reveal"].includes(room.phase) && !sacked;
+    ["prep", "live", "answering", "stealing", "reveal"].includes(room.phase) && !sacked;
   const q = currentQuestion(room);
   let winner = null;
   if (room.phase === "gameover") {
-    winner = room.scores.A === room.scores.B ? "TIE" : room.scores.A > room.scores.B ? "A" : "B";
+    winner = room.money.A === room.money.B ? "TIE" : room.money.A > room.money.B ? "A" : "B";
   }
-  const connected = [...room.players.values()].filter((p) => p.connected);
-  const guesser = room.pendingBy ? publicPlayer(room, room.pendingBy) : null;
   return {
     type: "state",
     state: {
@@ -245,7 +244,6 @@ function serialize(room, viewerId) {
       })),
       hostId: room.hostId,
       autoHost: isAutoHost(room),
-      scores: room.scores,
       money: room.money,
       round: { index: room.roundIndex, total: room.match.length },
       question: showQuestion && q ? { prompt: q.prompt, difficulty: q.difficulty, category: q.category } : null,
@@ -256,18 +254,6 @@ function serialize(room, viewerId) {
       lastResult: room.lastResult,
       answer: ["reveal", "gameover"].includes(room.phase) ? room.revealedAnswer : null,
       winner,
-      guess:
-        room.phase === "voting" && room.pendingGuess && guesser
-          ? { text: room.pendingGuess, name: guesser.name, team: guesser.team }
-          : null,
-      vote:
-        room.phase === "voting"
-          ? {
-              mine: room.votes.has(viewerId) ? room.votes.get(viewerId) : null,
-              voted: connected.filter((p) => room.votes.has(p.id)).length,
-              total: connected.length,
-            }
-          : null,
     },
   };
 }
@@ -304,8 +290,7 @@ function promotePurchases(room) {
       } else if (p.id === "sack") {
         const target = room.players.get(p.targetPlayerId);
         if (target) {
-          active.sackedPlayerId = target.id;
-          active.sackedByTeam = team;
+          active.sackedPlayerIds.add(target.id);
           notices.push({ kind: "sack", byTeam: team, targetName: target.name });
         }
       }
@@ -326,10 +311,6 @@ function startQuestion(room) {
   room.deadline = null;
   room.lastResult = null;
   room.revealedAnswer = null;
-  room.votes = new Map();
-  room.pendingGuess = null;
-  room.pendingBy = null;
-  room.pendingKind = null;
   broadcast(room);
   room.timer = setTimeout(() => {
     room.phase = "live"; // buzzers open
@@ -338,6 +319,14 @@ function startQuestion(room) {
       room.shop.active.freezeUntil = Date.now() + FREEZE_MS;
     }
     broadcast(room);
+    room.timer = setTimeout(() => {
+      if (room.phase !== "live") return;
+      if (!anyoneCanBuzz(room)) {
+        reveal(room, { correct: false, reason: "all-sacked" });
+        return;
+      }
+      reveal(room, { correct: false, reason: "no-buzz" });
+    }, ANSWER_MS);
   }, PREP_MS);
 }
 
@@ -371,12 +360,15 @@ function goToSteal(room) {
     return;
   }
   room.stealTeam = stealTeam;
-  room.votes = new Map();
-  room.pendingGuess = null;
-  room.pendingBy = null;
-  room.pendingKind = null;
   if (!connectedOnTeam(room, stealTeam)) {
     reveal(room, { correct: false, reason: "no-steal-players" });
+    return;
+  }
+  const canAnswer = [...room.players.values()].some(
+    (p) => p.connected && p.team === stealTeam && !isSacked(room.shop.active, p.id),
+  );
+  if (!canAnswer) {
+    reveal(room, { correct: false, reason: "all-sacked" });
     return;
   }
   room.phase = "stealing";
@@ -392,72 +384,9 @@ function applyCorrect(room, team, isSteal) {
   if (team !== "A" && team !== "B") return;
   const q = currentQuestion(room);
   if (!q) return;
-  const { points, money } = award(q.difficulty, isSteal);
-  room.scores[team] += points;
+  const { money } = award(q.difficulty, isSteal);
   room.money[team] += money;
-  reveal(room, { correct: true, awardedTeam: team, points, money, steal: isSteal });
-}
-
-function startVote(room, playerId, text, kind) {
-  clearTimer(room);
-  room.phase = "voting";
-  room.pendingGuess = String(text).trim();
-  room.pendingBy = playerId;
-  room.pendingKind = kind;
-  room.votes = new Map();
-  room.deadline = Date.now() + VOTE_MS;
-  broadcast(room);
-  room.timer = setTimeout(() => resolveVote(room), VOTE_MS);
-}
-
-function resolveVote(room) {
-  if (room.phase !== "voting") return;
-  const result = tallyVotes([...room.players.values()], room.votes);
-  const isSteal = room.pendingKind === "steal";
-  if (result.correct) {
-    const team = isSteal ? room.stealTeam : teamOf(room, room.pendingBy);
-    applyCorrect(room, team, isSteal);
-  } else if (isSteal) {
-    reveal(room, { correct: false, reason: "vote-wrong" });
-  } else {
-    goToSteal(room);
-  }
-}
-
-function maybeFinishVote(room) {
-  if (room.phase !== "voting") return;
-  const connected = [...room.players.values()].filter((p) => p.connected);
-  if (connected.length === 0 || connected.every((p) => room.votes.has(p.id))) {
-    resolveVote(room);
-  }
-}
-
-function handleVote(room, playerId, correct) {
-  if (room.phase !== "voting") return;
-  const p = room.players.get(playerId);
-  if (!p || !p.connected) return;
-  room.votes.set(playerId, !!correct);
-  maybeFinishVote(room);
-  if (room.phase === "voting") broadcast(room);
-}
-
-// ---- Message handlers ----
-
-function handleBuzz(room, playerId) {
-  if (room.phase !== "live") return; // ignore out-of-phase / late buzzes
-  const act = room.shop.active;
-  if (act.sackedPlayerId === playerId) return; // blacked out this round
-  const team = teamOf(room, playerId);
-  if (act.freezeTeam === team && act.freezeUntil && Date.now() < act.freezeUntil) {
-    return; // still frozen
-  }
-  clearTimer(room);
-  room.buzzedBy = playerId;
-  room.phase = "answering";
-  const window = ANSWER_MS + (act.extraTime[team] ? EXTRA_MS : 0);
-  room.deadline = Date.now() + window;
-  broadcast(room);
-  room.timer = setTimeout(() => goToSteal(room), window);
+  reveal(room, { correct: true, awardedTeam: team, money, steal: isSteal });
 }
 
 function handleAnswer(room, playerId, text) {
@@ -465,14 +394,48 @@ function handleAnswer(room, playerId, text) {
   if (!q) return;
   const guess = String(text || "").trim();
   if (!guess) return;
-  if (room.shop.active.sackedPlayerId === playerId) return;
+  if (room.shop.active.sackedPlayerIds && isSacked(room.shop.active, playerId)) return;
+
   if (room.phase === "answering") {
     if (playerId !== room.buzzedBy) return;
-    startVote(room, playerId, guess, "buzz");
+    clearTimer(room);
+    const team = teamOf(room, playerId);
+    if (isCorrect(guess, q.answers)) {
+      applyCorrect(room, team, false);
+    } else {
+      goToSteal(room);
+    }
   } else if (room.phase === "stealing") {
     if (teamOf(room, playerId) !== room.stealTeam) return;
-    startVote(room, playerId, guess, "steal");
+    clearTimer(room);
+    if (isCorrect(guess, q.answers)) {
+      applyCorrect(room, room.stealTeam, true);
+    } else {
+      reveal(room, { correct: false, reason: "wrong" });
+    }
   }
+}
+
+function handleBuzz(room, playerId) {
+  if (room.phase === "lobby") {
+    if (!connectedOnTeam(room, "A") || !connectedOnTeam(room, "B")) return;
+    if (!canBuzz(room, playerId)) return;
+    room.lobbyStartAt = null;
+    room.deadline = null;
+    handleStart(room, null);
+    return;
+  }
+  if (room.phase !== "live") return;
+  if (!canBuzz(room, playerId)) return;
+  const act = room.shop.active;
+  const team = teamOf(room, playerId);
+  clearTimer(room);
+  room.buzzedBy = playerId;
+  room.phase = "answering";
+  const window = ANSWER_MS + (act.extraTime[team] ? EXTRA_MS : 0);
+  room.deadline = Date.now() + window;
+  broadcast(room);
+  room.timer = setTimeout(() => goToSteal(room), window);
 }
 
 function handleNext(room) {
@@ -496,7 +459,6 @@ function handleStart(room, ws) {
   room.lobbyStartAt = null;
   room.match = buildMatch();
   room.roundIndex = 0;
-  room.scores = { A: 0, B: 0 };
   room.money = { A: START_MONEY, B: START_MONEY };
   room.shop = emptyShop();
   startQuestion(room);
@@ -506,7 +468,6 @@ function handleRematch(room) {
   clearTimer(room);
   room.phase = "lobby";
   room.roundIndex = 0;
-  room.scores = { A: 0, B: 0 };
   room.money = { A: START_MONEY, B: START_MONEY };
   room.shop = emptyShop();
   room.buzzedBy = null;
@@ -514,10 +475,6 @@ function handleRematch(room) {
   room.deadline = null;
   room.lastResult = null;
   room.revealedAnswer = null;
-  room.votes = new Map();
-  room.pendingGuess = null;
-  room.pendingBy = null;
-  room.pendingKind = null;
   broadcast(room);
   maybeAutoStart(room);
 }
@@ -536,7 +493,7 @@ function handleBuy(room, playerId, itemId, targetPlayerId) {
   const item = byId.get(itemId);
   if (!item) return;
 
-  const price = priceFor(itemId, room.scores, team);
+  const price = priceFor(itemId, room.money, team);
   if (price == null || room.money[team] < price) return;
 
   let target = null;
@@ -553,7 +510,7 @@ function handleBuy(room, playerId, itemId, targetPlayerId) {
 }
 
 function handleSkip(room) {
-  if (!["prep", "live", "answering", "stealing", "voting"].includes(room.phase)) return;
+  if (!["prep", "live", "answering", "stealing"].includes(room.phase)) return;
   reveal(room, { correct: false, reason: "skipped" });
 }
 
@@ -582,15 +539,6 @@ function createHub() {
         }
 
         let playerId = msg.playerId;
-        let claimHost = false;
-        if (
-          msg.hostToken &&
-          room.hostToken === msg.hostToken &&
-          !room.hostTokenUsed
-        ) {
-          claimHost = true;
-          room.hostTokenUsed = true;
-        }
         if (playerId && room.players.has(playerId)) {
           // reconnect
           const p = room.players.get(playerId);
@@ -615,7 +563,6 @@ function createHub() {
             ws,
             connected: true,
           });
-          if (claimHost || !room.hostId) room.hostId = playerId;
         }
         assignHost(room);
         ws.roomCode = code;
@@ -648,9 +595,6 @@ function createHub() {
         case "skip":
           if (isHost && !auto) handleSkip(room);
           break;
-        case "vote":
-          handleVote(room, ws.playerId, !!msg.correct);
-          break;
         case "rematch":
           if (canRun) handleRematch(room);
           break;
@@ -670,10 +614,7 @@ function createHub() {
       if (p) {
         p.connected = false;
         assignHost(room);
-        if (room.phase === "voting") {
-          maybeFinishVote(room);
-          if (room.phase === "voting") broadcast(room);
-        } else if (room.phase === "lobby") {
+        if (room.phase === "lobby") {
           maybeAutoStart(room);
           if (room.phase === "lobby") broadcast(room);
         } else {

@@ -10,11 +10,9 @@ import {
   btnPrimary,
   btnPrimaryCompact,
   btnShop,
-  btnVote,
   inputField,
 } from "../../../lib/uiClasses";
 import { unlockGameAudio } from "../../../lib/playGameSound";
-import { useCountdown } from "../../../lib/useCountdown";
 import type { GameState, ShopView, Team } from "../../../lib/types";
 
 function ShopPanel({
@@ -101,6 +99,7 @@ export function PlayHud({
   code,
   myTeam,
   canRun,
+  canModerate,
   autoHost,
   amHost,
   myTurn,
@@ -115,6 +114,7 @@ export function PlayHud({
   code: string;
   myTeam: Team;
   canRun: boolean;
+  canModerate: boolean;
   autoHost: boolean;
   amHost: boolean;
   myTurn: boolean;
@@ -125,7 +125,6 @@ export function PlayHud({
   onSend: GameSocket["send"];
   bothTeamsReady: boolean;
 }) {
-  const lobbySecs = useCountdown(state.phase === "lobby" ? state.deadlineLocal : null);
   const frozenMine =
     state.frozen?.team === myTeam &&
     state.frozenLocal != null &&
@@ -153,7 +152,7 @@ export function PlayHud({
           {autoHost ? (
             <p className="text-center text-sm text-muted">
               {bothTeamsReady
-                ? `Start in ${lobbySecs ?? "…"} Sekunden`
+                ? "Buzzern, um das Spiel zu starten."
                 : "Es fehlt noch jemand im anderen Team."}
             </p>
           ) : amHost ? (
@@ -172,32 +171,6 @@ export function PlayHud({
             <p className="text-center text-sm text-muted">Warte auf den Host…</p>
           )}
         </>
-      )}
-
-      {state.phase === "voting" && state.guess && (
-        <div className="flex flex-col gap-3">
-          {state.vote && (
-            <p className="text-center text-sm text-muted">
-              {state.vote.voted} von {state.vote.total} haben abgestimmt
-            </p>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => onSend({ type: "vote", correct: true })}
-              className={btnVote(state.vote?.mine === true)}
-            >
-              Zählt
-            </button>
-            <button
-              type="button"
-              onClick={() => onSend({ type: "vote", correct: false })}
-              className={btnVote(state.vote?.mine === false)}
-            >
-              Falsch
-            </button>
-          </div>
-        </div>
       )}
 
       {myTurn && (
@@ -248,7 +221,7 @@ export function PlayHud({
         />
       )}
 
-      {canRun && state.phase !== "lobby" && state.phase !== "gameover" && (
+      {canModerate && state.phase !== "lobby" && state.phase !== "gameover" && (
         <div className="flex justify-center gap-2 pt-1">
           {state.phase !== "reveal" && (
             <button
@@ -269,6 +242,12 @@ export function PlayHud({
             </button>
           )}
         </div>
+      )}
+
+      {autoHost && state.phase === "reveal" && state.deadlineLocal != null && (
+        <p className="text-center text-xs text-muted">
+          Nächste Frage in Kürze — Shop nutzen oder warten.
+        </p>
       )}
     </div>
   );
