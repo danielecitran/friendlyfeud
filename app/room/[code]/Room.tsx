@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGameSocket } from "../../lib/useGameSocket";
 import { statusLine, teamLabel } from "../../lib/gameUi";
-import { playBuzzSound } from "../../lib/playBuzzSound";
+import { playBuzzSound, playWinSound } from "../../lib/playGameSound";
 import { btnAccent, inputField, linkPillDark } from "../../lib/uiClasses";
 import { useCountdown } from "../../lib/useCountdown";
 import type { GooseMood } from "./Goose";
@@ -13,6 +13,7 @@ import { PlayHud } from "./arena/PlayHud";
 import { GameHeader } from "./arena/GameHeader";
 import { RefereeStage } from "./arena/RefereeStage";
 import { TeamBuzzer } from "./arena/TeamBuzzer";
+import { GameOverCelebration } from "./arena/GameOverCelebration";
 
 export function Room({
   code,
@@ -61,6 +62,16 @@ export function Room({
   const live = state?.phase === "live";
   const lastBuzzRef = useRef<string | null>(null);
   const buzzSoundReadyRef = useRef(false);
+  const prevPhaseRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!state) return;
+    const prev = prevPhaseRef.current;
+    prevPhaseRef.current = state.phase;
+    if (state.phase === "gameover" && prev !== "gameover" && prev !== null) {
+      playWinSound();
+    }
+  }, [state?.phase, state]);
 
   useEffect(() => {
     if (!state) return;
@@ -182,10 +193,14 @@ export function Room({
         showRound={state.phase !== "lobby" && state.phase !== "gameover"}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5">
-        <p className="max-w-md text-center text-sm text-muted">
-          {statusLine(state, { amHost, autoHost })}
-        </p>
+      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-5">
+        <GameOverCelebration state={state} myTeam={myTeam} />
+
+        {state.phase !== "gameover" && (
+          <p className="max-w-md text-center text-sm text-muted">
+            {statusLine(state, { amHost, autoHost })}
+          </p>
+        )}
 
         <div className="grid w-full grid-cols-3 items-center gap-4 sm:gap-10 lg:gap-16">
           <div className="justify-self-start">
